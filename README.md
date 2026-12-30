@@ -41,6 +41,7 @@ Abre em http://localhost:5190. Com o servidor ligado, os dados são atualizados 
 O arquivo `.github/workflows/publicar.yml` testa, coleta os dados e publica no GitHub Pages a cada hora e a cada envio para a `main`. No repositório, em Settings > Pages, a origem precisa ser "GitHub Actions".
 
 - Se uma fonte falhar, o site mantém os últimos dados bons dela. Depois de 6 horas sem atualização, a página avisa.
+- O CISO Advisor recusa acessos vindos do GitHub (erro 403), então as notícias dele só aparecem na versão local.
 - O GitHub desliga tarefas agendadas de repositórios públicos após 60 dias sem atividade. Ele manda um e-mail antes; basta reativar na aba Actions.
 
 ### Regras do ransomware.live

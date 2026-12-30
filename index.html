@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vigília: mapa de ransomware e falhas exploradas</title>
+  <meta name="description" content="Casos reais de ransomware dos últimos 30 dias num mapa interativo, com destaque para o Brasil, e as falhas que estão sendo exploradas agora.">
+  <meta property="og:title" content="Vigília: mapa global de ransomware">
+  <meta property="og:description" content="Casos dos últimos 30 dias num mapa interativo, com destaque para o Brasil.">
+  <meta property="og:type" content="website">
+  <meta name="theme-color" content="#050d12">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%2307141b'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23ff4326' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23ffb52e'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/src/estilo.css">
+</head>
+<body>
+  <header class="topo">
+    <h1><a href="./">Vigília</a> <span>Mapa global de ransomware</span></h1>
+    <nav aria-label="Seções">
+      <a href="#noticias">Notícias</a>
+      <a href="#falhas">Falhas</a>
+      <a href="#fontes">Fontes</a>
+    </nav>
+    <p id="situacao" class="situacao" role="status"></p>
+    <div class="alternar" role="group" aria-label="Tipo de mapa">
+      <button type="button" data-vista="mapa" aria-pressed="true">Mapa</button>
+      <button type="button" data-vista="globo" aria-pressed="false">Globo 3D</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="sala" aria-label="Painel de casos">
+      <div id="palco" class="palco">
+        <div id="vista-mapa" class="vista"></div>
+        <div id="vista-globo" class="vista" hidden></div>
+      </div>
+
+      <div class="esquerda">
+        <div class="quadro ficha f-total">
+          <h2 id="rotulo-total">Casos em 30 dias</h2>
+          <p id="numero" class="numero">…</p>
+        </div>
+        <a class="quadro ficha f-falhas" href="#falhas">
+          <h2>Falhas críticas em uso</h2>
+          <p id="num-criticas" class="numero">…</p>
+        </a>
+        <button type="button" class="quadro ficha f-brasil" id="so-brasil" aria-pressed="false">
+          <span class="titulo">Casos no Brasil</span>
+          <span id="num-brasil" class="numero">…</span>
+        </button>
+        <div class="quadro q-setores">
+          <h2>Setores atingidos</h2>
+          <div class="rosca"><svg id="rosca" viewBox="0 0 42 42" aria-hidden="true"></svg><ul id="setores"></ul></div>
+        </div>
+        <div class="quadro q-dias">
+          <div class="cabeca"><h2>Casos por dia</h2><button type="button" id="tocar" class="fino">Reproduzir</button></div>
+          <div class="grafico">
+            <svg id="area" preserveAspectRatio="none" viewBox="0 0 300 100" aria-hidden="true">
+              <defs><linearGradient id="queda" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#ff4326" stop-opacity=".55"/><stop offset="1" stop-color="#ff4326" stop-opacity=".04"/></linearGradient></defs>
+              <path id="area-cheia" fill="url(#queda)"/><path id="area-linha" fill="none" stroke="#ff4326" stroke-width="2" vector-effect="non-scaling-stroke"/>
+            </svg>
+            <span id="dia-max" class="escala"></span>
+            <div id="dias" class="dias" role="group" aria-label="Escolher um dia"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="centro">
+        <div class="filtros">
+          <label><span class="oculto">País</span><select id="pais"><option value="">Todos os países</option></select></label>
+          <span id="ativos" class="ativos"></span>
+        </div>
+        <div class="zoom">
+          <button type="button" id="mais" aria-label="Aproximar">+</button>
+          <button type="button" id="menos" aria-label="Afastar">−</button>
+        </div>
+        <p id="legenda" class="legenda"></p>
+      </div>
+
+      <div class="direita">
+        <div class="quadro q-casos">
+          <h2 id="titulo-casos">Casos mais recentes</h2>
+          <p class="credito">Fonte: <a href="https://www.ransomware.live" target="_blank" rel="noopener">Ransomware.live</a>. São alegações dos grupos, não ataques confirmados.</p>
+          <div class="rolagem" tabindex="0" role="region" aria-labelledby="titulo-casos">
+            <table>
+              <thead><tr><th scope="col">Quando</th><th scope="col">Vítima</th><th scope="col">País</th><th scope="col">Grupo</th></tr></thead>
+              <tbody id="lista-casos"></tbody>
+            </table>
+            <button type="button" id="mais-casos" class="largo" hidden>Mostrar mais casos</button>
+          </div>
+        </div>
+        <div class="quadro q-grupos"><h2>Grupos mais ativos</h2><div id="rank-grupos" class="colunas"></div></div>
+        <div class="quadro q-paises"><h2>Países mais atingidos</h2><div id="rank-paises" class="colunas"></div></div>
+      </div>
+    </section>
+
+    <section id="noticias" class="noticias">
+      <div class="secao-topo">
+        <h2>Notícias de segurança</h2>
+        <div class="idiomas" role="group" aria-label="Idioma das notícias">
+          <button type="button" data-idioma="pt" aria-pressed="true">Em português</button>
+          <button type="button" data-idioma="en" aria-pressed="false">Em inglês</button>
+        </div>
+      </div>
+      <ol id="lista-noticias" class="lista-noticias"></ol>
+      <button type="button" id="mais-noticias" class="largo" hidden>Mostrar mais notícias</button>
+    </section>
+
+    <section id="falhas" class="falhas">
+      <div class="secao-topo">
+        <div>
+          <h2>Falhas que já estão sendo exploradas</h2>
+          <p>A CISA, agência de cibersegurança dos EUA, só inclui aqui falhas com uso confirmado em ataques. Se você usa algum destes produtos, atualize primeiro.</p>
+        </div>
+        <label class="marcar"><input type="checkbox" id="so-ransom"> Só as usadas em ransomware</label>
+      </div>
+      <div class="tabela-falhas">
+        <table>
+          <thead><tr><th scope="col">Produto</th><th scope="col">Gravidade</th><th scope="col">Entrou na lista</th><th scope="col">Prazo da CISA</th><th scope="col">Detalhes</th></tr></thead>
+          <tbody id="lista-falhas"></tbody>
+        </table>
+      </div>
+      <button type="button" id="mais-falhas" class="largo" hidden>Mostrar todas</button>
+    </section>
+
+    <section id="fontes" class="fontes">
+      <h2>De onde vêm os dados</h2>
+      <dl>
+        <div><dt><a href="https://www.ransomware.live" rel="noopener" target="_blank">ransomware.live</a></dt><dd>Reúne o que os próprios grupos publicam. Um nome na lista é a alegação do grupo, não a confirmação de um ataque. O horário é o de quando o caso foi encontrado. Para corrigir ou remover um registro, use o <a href="https://www.ransomware.live/support" rel="noopener" target="_blank">formulário deles</a>: a mudança chega aqui na atualização seguinte.</dd></div>
+        <div><dt><a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog" rel="noopener" target="_blank">CISA KEV</a></dt><dd>Falhas com exploração confirmada, dos últimos 60 dias. O prazo vale para órgãos federais dos EUA, mas serve de referência para qualquer empresa.</dd></div>
+        <div><dt><a href="https://www.cve.org" rel="noopener" target="_blank">Programa CVE</a></dt><dd>Nota de gravidade CVSS, de 0 a 10. Quando há mais de uma nota publicada, vale a maior.</dd></div>
+        <div><dt>Notícias</dt><dd>Títulos dos últimos 14 dias, com link para a matéria original: CISO Advisor, Tecnoblog, Canaltech, Cybersec Brazil, SegInfo, Kaspersky Brasil, BleepingComputer, The Hacker News, The Record e Krebs on Security.</dd></div>
+      </dl>
+      <p class="nota">Projeto pessoal, sem fins comerciais. Os números e os casos são reais. Só a posição de cada ponto dentro do país é sorteada, porque as fontes informam o país, não a cidade. Mapa: Natural Earth e <a href="https://github.com/mledoze/countries" rel="noopener" target="_blank">mledoze/countries</a> (ODbL).</p>
+    </section>
+  </main>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

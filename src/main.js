@@ -1,0 +1,354 @@
+import { contar, filtrar, inicioDoDia, saltos, ultimosDias } from './dados.js';
+
+const $ = (id) => document.getElementById(id);
+const reduzido = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const nomes = new Intl.DisplayNames('pt-BR', { type: 'region' });
+const nomePais = (iso) => { try { return nomes.of(iso); } catch { return iso; } };
+const num = (n) => n.toLocaleString('pt-BR');
+const dataCurta = (t) => new Date(t).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' }).replace('.', '');
+const dataLonga = (t) => new Date(t).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' });
+const dataIso = (s) => new Date(`${s}T12:00:00`);
+const relativo = new Intl.RelativeTimeFormat('pt-BR', { numeric: 'auto' });
+const haQuanto = (t) => {
+  const min = Math.round((t - Date.now()) / 60_000);
+  if (min > -60) return relativo.format(min, 'minute');
+  if (min > -1440) return relativo.format(Math.round(min / 60), 'hour');
+  return relativo.format(Math.round((inicioDoDia(t) - inicioDoDia(Date.now())) / 86_400_000), 'day');
+};
+const el = (tag, props = {}, ...filhos) => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...filhos);
+  return e;
+};
+
+const DURACAO_REPLAY = 60_000;
+const estado = { casos: [], dias: [], falhas: [], noticias: [], idioma: 'pt', qtdNoticias: 12, verificadoEm: 0, pais: null, grupo: null, setor: null, dia: null, ate: null, qtdCasos: 25, todasFalhas: false };
+const vistas = {};
+let vista = null; // o mapa ou o globo, o que estiver na tela
+let filaSaltos = [];
+
+/* ---------- Desenho ---------- */
+
+function desenhar() {
+  const visiveis = filtrar(estado.casos, estado);
+  const quando = estado.dia ? `em ${dataLonga(estado.dia)}` : estado.ate ? `até ${dataLonga(estado.ate)}` : 'em 30 dias';
+  $('rotulo-total').textContent = `Casos ${quando}`;
+  $('numero').textContent = num(visiveis.length);
+  $('num-brasil').textContent = num(filtrar(estado.casos, { ...estado, pais: 'BR' }).length);
+  $('so-brasil').setAttribute('aria-pressed', estado.pais === 'BR');
+  $('pais').value = estado.pais ?? '';
+  const chips = [];
+  if (estado.grupo) chips.push([`Grupo ${estado.grupo}`, { grupo: null }]);
+  if (estado.setor) chips.push([estado.setor, { setor: null }]);
+  if (estado.dia) chips.push([dataLonga(estado.dia), { dia: null }]);
+  $('ativos').replaceChildren(...chips.map(([t, novo]) => {
+    const b = el('button', { type: 'button', textContent: `${t} ×`, onclick: () => mudar(novo) });
+    b.setAttribute('aria-label', `Remover filtro: ${t}`);
+    return b;
+  }));
+  desenharCasos(visiveis);
+  desenharSetores();
+  desenharColunas();
+  desenharDias();
+  desenharVista();
+}
+
+const horaCurta = (t) => {
+  if (inicioDoDia(t) === inicioDoDia(Date.now())) return new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  return dataCurta(t).replace(' de ', ' ');
+};
+
+function desenharCasos(visiveis) {
+  $('titulo-casos').textContent = estado.dia ? `Casos de ${dataLonga(estado.dia)}` : estado.ate ? `Casos até ${dataLonga(estado.ate)}` : 'Casos mais recentes';
+  const comNome = visiveis.filter((c) => c.nome);
+  const linhas = comNome.slice(0, estado.ate ? 25 : estado.qtdCasos).map((c) => el('tr', { className: c.pais === 'BR' ? 'br' : '' },
+    el('td', { textContent: horaCurta(c.t), title: new Date(c.t).toLocaleString('pt-BR') }),
+    el('td', {}, el('strong', { textContent: c.nome }), el('small', { textContent: c.setor ?? '' })),
+    el('td', { textContent: c.pais ? nomePais(c.pais) : 'Não informado' }),
+    el('td', {}, el('button', { type: 'button', textContent: c.grupo, title: `Ver o caminho de ${c.grupo}`, onclick: () => mudar({ grupo: c.grupo }) }))));
+  const acabou = comNome.length <= (estado.ate ? 25 : estado.qtdCasos);
+  if (!visiveis.length) linhas.push(avisoTabela(4, 'Nenhum caso com estes filtros. Remova um deles para ver mais.'));
+  else if (acabou && comNome.length < visiveis.length) {
+    const resto = visiveis.length - comNome.length;
+    const aviso = avisoTabela(4, `${comNome.length ? 'Mais ' : ''}${num(resto)} ${resto === 1 ? 'caso entra' : 'casos entram'} só no mapa e nos gráficos. Veja os nomes no `);
+    aviso.firstChild.append(el('a', { href: 'https://www.ransomware.live', target: '_blank', rel: 'noopener', textContent: 'ransomware.live' }), '.');
+    linhas.push(aviso);
+  }
+  $('lista-casos').replaceChildren(...linhas);
+  $('mais-casos').hidden = Boolean(estado.ate) || acabou;
+}
+const avisoTabela = (colunas, texto) => el('tr', {}, el('td', { colSpan: colunas, className: 'vazio', textContent: texto }));
+
+const CORES_SETOR = ['#22c8ef', '#3f8ae0', '#7a6cf0', '#ff6a45', '#ffb52e'];
+function desenharSetores() {
+  const base = filtrar(estado.casos, { ...estado, setor: null });
+  const ordem = [...contar(base, 'setor')].sort((a, b) => b[1] - a[1]);
+  const fatias = ordem.slice(0, 5).map(([nome, n], i) => ({ nome, n, cor: CORES_SETOR[i], filtra: true }));
+  const outros = ordem.slice(5).reduce((s, [, n]) => s + n, 0);
+  const sem = base.length - ordem.reduce((s, [, n]) => s + n, 0);
+  if (outros) fatias.push({ nome: 'Outros', n: outros, cor: '#5d7a84' });
+  if (sem) fatias.push({ nome: 'Não informado', n: sem, cor: '#2b3d45' });
+  const NS = 'http://www.w3.org/2000/svg';
+  let soma = 0;
+  $('rosca').replaceChildren(...fatias.map((f) => {
+    const c = document.createElementNS(NS, 'circle');
+    const parte = (f.n / base.length) * 100;
+    // raio 15,915 dá circunferência 100: cada unidade é 1%
+    Object.entries({ cx: 21, cy: 21, r: 15.915, fill: 'none', stroke: f.cor, 'stroke-width': estado.setor === f.nome ? 9 : 6.5, 'stroke-dasharray': `${Math.max(0.1, parte - 0.7)} ${100 - Math.max(0.1, parte - 0.7)}`, 'stroke-dashoffset': 25 - soma }).forEach(([k, v]) => c.setAttribute(k, v));
+    soma += parte;
+    return c;
+  }));
+  $('setores').replaceChildren(...fatias.map((f) => {
+    const marca = el('i'); marca.style.background = f.cor;
+    const conteudo = [marca, el('span', { textContent: f.nome }), el('b', { textContent: `${Math.round((f.n / base.length) * 100)}%` })];
+    if (!f.filtra) return el('li', {}, el('div', {}, ...conteudo));
+    const b = el('button', { type: 'button', title: `${f.nome}: ${num(f.n)} casos`, onclick: () => mudar({ setor: estado.setor === f.nome ? null : f.nome }) }, ...conteudo);
+    b.setAttribute('aria-pressed', estado.setor === f.nome);
+    return el('li', {}, b);
+  }));
+}
+
+function colunas(id, contagens, { nome, ativo, aoClicar, classe }) {
+  const top = [...contagens].sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const max = top[0]?.[1] ?? 1;
+  const foco = document.activeElement?.closest(`#${id}`) ? document.activeElement.dataset.chave : null;
+  $(id).replaceChildren(...top.map(([chave, n]) => {
+    const barra = el('i'); barra.style.height = `${(n / max) * 100}%`;
+    const b = el('button', { type: 'button', className: classe?.(chave) ?? '', title: nome(chave), onclick: () => aoClicar(chave) },
+      el('span', { className: 'haste' }, el('b', { textContent: num(n) }), barra), el('span', { className: 'nome', textContent: nome(chave) }));
+    b.dataset.chave = chave;
+    b.setAttribute('aria-pressed', ativo === chave);
+    return b;
+  }));
+  if (!top.length) $(id).replaceChildren(el('p', { className: 'vazio', textContent: 'Nenhum caso com estes filtros.' }));
+  if (foco) [...$(id).children].find((b) => b.dataset.chave === foco)?.focus();
+}
+function desenharColunas() {
+  colunas('rank-grupos', contar(filtrar(estado.casos, { ...estado, grupo: null }), 'grupo'), {
+    nome: (g) => g, ativo: estado.grupo, aoClicar: (g) => mudar({ grupo: estado.grupo === g ? null : g }),
+  });
+  colunas('rank-paises', contar(filtrar(estado.casos, { ...estado, pais: null }), 'pais'), {
+    nome: nomePais, ativo: estado.pais, classe: (p) => (p === 'BR' ? 'br' : ''), aoClicar: escolherPais,
+  });
+}
+
+function desenharDias() {
+  const base = filtrar(estado.casos, { pais: estado.pais, grupo: estado.grupo, setor: estado.setor });
+  const porDia = new Map();
+  for (const c of base) { const d = inicioDoDia(c.t); porDia.set(d, (porDia.get(d) ?? 0) + 1); }
+  const max = Math.max(1, ...porDia.values());
+  if ($('dias').dataset.fim !== String(estado.dias.at(-1))) {
+    $('dias').dataset.fim = estado.dias.at(-1);
+    $('dias').replaceChildren(...estado.dias.map((d, i) => {
+      const b = el('button', { type: 'button', onclick: () => { parar(); mudar({ dia: estado.dia === d ? null : d }); } });
+      if ((i % 14 === 0 && i < 22) || i === estado.dias.length - 1) b.append(el('small', { textContent: dataCurta(d).replace(' de ', ' ') }));
+      return b;
+    }));
+  }
+  const pontos = estado.dias.map((d, i) => `${(i + 0.5) * (300 / estado.dias.length)},${98 - ((porDia.get(d) ?? 0) / max) * 92}`);
+  $('area-linha').setAttribute('d', `M${pontos.join('L')}`);
+  $('area-cheia').setAttribute('d', `M${pontos[0].split(',')[0]},100L${pontos.join('L')}L${pontos.at(-1).split(',')[0]},100Z`);
+  $('dia-max').textContent = `máx. ${num(max)}`;
+  estado.dias.forEach((d, i) => {
+    const b = $('dias').children[i]; const n = porDia.get(d) ?? 0;
+    b.title = `${dataLonga(d)}: ${num(n)} ${n === 1 ? 'caso' : 'casos'}`;
+    b.setAttribute('aria-label', b.title);
+    b.setAttribute('aria-pressed', estado.dia === d);
+    b.classList.toggle('futuro', Boolean(estado.ate) && d > estado.ate);
+  });
+}
+
+function desenharVista() {
+  if (!vista) return;
+  // O país escolhido fica destacado, mas os outros continuam no mapa para comparar.
+  const noMapa = filtrar(estado.casos, { ...estado, pais: null });
+  vista.selecionar(estado.pais);
+  vista.mostrar(noMapa, contar(noMapa, 'pais'), nomePais, estado.ate ?? Date.now());
+  if (estado.ate) return;
+  const pares = saltos(noMapa).filter((s) => !estado.pais || s.de === estado.pais || s.para === estado.pais);
+  const chave = [estado.grupo, estado.setor, estado.pais, estado.dia].join('|');
+  if (vista.chaveRastro !== chave) {
+    const unicos = [...new Map(pares.map((s) => [`${s.de}${s.para}`, [s.de, s.para]])).values()];
+    vista.mostrarRastro(estado.grupo ? unicos.slice(-60) : []);
+    vista.chaveRastro = chave;
+  }
+  filaSaltos = pares.slice(-80);
+}
+
+function desenharFalhas() {
+  const lista = estado.falhas.filter((f) => !$('so-ransom').checked || f.ransomware);
+  const visiveis = estado.todasFalhas ? lista : lista.slice(0, 10);
+  $('lista-falhas').replaceChildren(...visiveis.map((f) => {
+    const nivel = f.nota == null ? '' : f.nota >= 9 ? 'crítica' : f.nota >= 7 ? 'alta' : f.nota >= 4 ? 'média' : 'baixa';
+    const td = (rotulo, ...x) => { const c = el('td', {}, ...x); if (rotulo) c.dataset.rotulo = rotulo; return c; };
+    return el('tr', {},
+      td('', el('strong', { textContent: f.produto }), el('small', { textContent: f.resumo, lang: 'en' }), ...(f.ransomware ? [el('em', { textContent: 'Usada em ataques de ransomware' })] : [])),
+      td('Gravidade', ...(f.nota == null ? ['Sem nota ainda'] : [el('span', { className: `gravidade ${f.nota >= 9 ? 'critica' : ''}`, textContent: f.nota.toLocaleString('pt-BR', { minimumFractionDigits: 1 }) }), el('span', { textContent: nivel })])),
+      td('Entrou em', dataCurta(dataIso(f.adicionada))),
+      td('Prazo', f.prazo ? dataCurta(dataIso(f.prazo)) : 'Sem prazo'),
+      td('', el('a', { href: `https://nvd.nist.gov/vuln/detail/${f.id}`, target: '_blank', rel: 'noopener', textContent: f.id })));
+  }));
+  if (!lista.length) $('lista-falhas').replaceChildren(avisoTabela(5, 'Nenhuma falha com este filtro nos últimos 60 dias.'));
+  $('mais-falhas').hidden = estado.todasFalhas || lista.length <= 10;
+  $('mais-falhas').textContent = `Mostrar todas as ${lista.length}`;
+}
+
+function desenharNoticias() {
+  const lista = estado.noticias.filter((n) => n.idioma === estado.idioma);
+  $('lista-noticias').replaceChildren(...lista.slice(0, estado.qtdNoticias).map((n) => el('li', {},
+    el('a', { href: n.link, target: '_blank', rel: 'noopener', textContent: n.titulo, lang: n.idioma === 'en' ? 'en' : 'pt-BR' }),
+    el('p', { textContent: `${n.fonte}, ${haQuanto(n.t)}` }))));
+  if (!lista.length) $('lista-noticias').replaceChildren(el('li', { className: 'vazio', textContent: 'Nenhuma notícia neste idioma nos últimos 14 dias.' }));
+  $('mais-noticias').hidden = lista.length <= estado.qtdNoticias;
+}
+
+/* ---------- Ações ---------- */
+
+function mudar(novo) {
+  Object.assign(estado, novo, { qtdCasos: 25 });
+  desenhar();
+}
+function escolherPais(iso) {
+  const novo = estado.pais === iso ? null : iso;
+  mudar({ pais: novo });
+  if (novo) vista?.focar(novo); else vista?.recentrar();
+}
+
+let replay = null;
+function parar() {
+  if (!replay) return;
+  cancelAnimationFrame(replay.quadro);
+  replay = null;
+  estado.ate = null;
+  $('tocar').textContent = 'Reproduzir';
+}
+function tocar() {
+  if (replay) { parar(); desenhar(); return; }
+  mudar({ dia: null });
+  const inicio = estado.dias[0];
+  const fim = Math.max(estado.verificadoEm, estado.casos[0]?.t ?? 0);
+  const fila = filtrar(estado.casos, { pais: estado.pais, grupo: estado.grupo, setor: estado.setor }).filter((c) => c.pais && c.t >= inicio).reverse();
+  const pares = saltos(fila);
+  replay = { antes: performance.now(), t: inicio, iCaso: 0, iSalto: 0, desenhado: 0 };
+  $('tocar').textContent = 'Parar';
+  const passo = (agora) => {
+    if (!replay) return;
+    const dt = Math.min(1000, agora - replay.antes); // se a aba dormir, continua de onde estava
+    replay.antes = agora;
+    replay.t += ((fim - inicio) / DURACAO_REPLAY) * dt;
+    for (; fila[replay.iCaso]?.t <= replay.t; replay.iCaso++) vista?.pulsar(fila[replay.iCaso].pais);
+    for (; pares[replay.iSalto]?.t <= replay.t; replay.iSalto++) vista?.disparar(pares[replay.iSalto].de, pares[replay.iSalto].para);
+    if (replay.t >= fim) { parar(); desenhar(); return; }
+    if (agora - replay.desenhado > 500) { replay.desenhado = agora; estado.ate = replay.t; desenhar(); }
+    replay.quadro = requestAnimationFrame(passo);
+  };
+  replay.quadro = requestAnimationFrame(passo);
+}
+
+$('so-brasil').onclick = () => escolherPais('BR');
+$('pais').onchange = (e) => { estado.pais = null; if (e.target.value) escolherPais(e.target.value); else { mudar({}); vista?.recentrar(); } };
+$('tocar').onclick = tocar;
+$('mais').onclick = () => vista?.aproximar(0.82);
+$('menos').onclick = () => vista?.aproximar(1.22);
+$('mais-casos').onclick = () => { estado.qtdCasos += 50; desenharCasos(filtrar(estado.casos, estado)); };
+document.querySelectorAll('.idiomas button').forEach((b, _, todos) => {
+  b.onclick = () => {
+    Object.assign(estado, { idioma: b.dataset.idioma, qtdNoticias: 12 });
+    todos.forEach((x) => x.setAttribute('aria-pressed', x === b));
+    desenharNoticias();
+  };
+});
+$('mais-noticias').onclick = () => {
+  const primeira = estado.qtdNoticias;
+  estado.qtdNoticias += 12;
+  desenharNoticias();
+  $('lista-noticias').children[primeira]?.querySelector('a').focus(); // quem usa teclado continua de onde parou
+};
+$('so-ransom').onchange = desenharFalhas;
+$('mais-falhas').onclick = () => { estado.todasFalhas = true; desenharFalhas(); };
+
+/* ---------- Dados ---------- */
+
+const buscar = async (arq) => {
+  const r = await fetch(`./dados/${arq}`, { cache: 'no-cache' });
+  if (!r.ok) throw new Error(`${arq}: ${r.status}`);
+  return r.json();
+};
+
+async function carregar() {
+  const [casos, falhas, noticias] = await Promise.allSettled(['casos.json', 'falhas.json', 'noticias.json'].map(buscar));
+  if (casos.status === 'fulfilled') {
+    const novo = casos.value;
+    estado.dias = ultimosDias(Date.now());
+    estado.verificadoEm = novo.verificadoEm;
+    estado.casos = novo.casos.filter((c) => c.t >= estado.dias[0]);
+    if (estado.dia && !estado.dias.includes(estado.dia)) estado.dia = null;
+    const lista = [...contar(estado.casos, 'pais').keys()].map((iso) => [iso, nomePais(iso)]).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
+    $('pais').replaceChildren(new Option('Todos os países', ''), ...lista.map(([iso, n]) => new Option(n, iso)));
+    if (!replay) desenhar();
+  } else if (!estado.casos.length) {
+    $('numero').textContent = '–';
+    $('lista-casos').replaceChildren(avisoTabela(4, 'Os casos não carregaram. Recarregue a página em alguns minutos.'));
+  }
+  if (falhas.status === 'fulfilled') { estado.falhas = falhas.value.falhas; $('num-criticas').textContent = num(estado.falhas.filter((f) => f.nota >= 9).length); desenharFalhas(); }
+  else if (!estado.falhas.length) $('lista-falhas').replaceChildren(avisoTabela(5, 'As falhas não carregaram. Recarregue a página em alguns minutos.'));
+  if (noticias.status === 'fulfilled') { estado.noticias = noticias.value.noticias; desenharNoticias(); }
+  else if (!estado.noticias.length) $('lista-noticias').replaceChildren(el('li', { className: 'vazio', textContent: 'As notícias não carregaram. Recarregue a página em alguns minutos.' }));
+  situar();
+}
+function situar() {
+  if (!estado.verificadoEm) return;
+  const velho = Date.now() - estado.verificadoEm > 6 * 3_600_000;
+  $('situacao').textContent = `${velho ? 'Dados desatualizados, verificados' : 'Dados verificados'} ${haQuanto(estado.verificadoEm)}`;
+}
+
+await carregar();
+setInterval(carregar, 5 * 60_000);
+setInterval(situar, 60_000);
+
+/* ---------- Mapa e globo ---------- */
+
+// Área do palco que os painéis não cobrem.
+const livre = () => {
+  const p = $('palco').getBoundingClientRect();
+  const c = document.querySelector('.centro').getBoundingClientRect();
+  const sobre = c.top < p.bottom - 40 && c.bottom > p.top + 40 && c.width > 0 && c.height > 160;
+  return sobre ? { x: c.left - p.left, y: c.top - p.top + 50, w: c.width, h: c.height - 50 - 66 } : { x: 0, y: 0, w: p.width, h: p.height };
+};
+const LEGENDAS = {
+  mapa: 'Cada ponto é um caso, sorteado dentro do país. Em amarelo, os das últimas 24 horas. Os traços ligam vítimas seguidas do mesmo grupo, não a origem do ataque.',
+  globo: 'Cada coluna é um país. Os traços ligam vítimas seguidas do mesmo grupo, não a origem do ataque.',
+};
+const CARREGAR = {
+  mapa: async () => (await import('./mapa.js')).criarMapa,
+  globo: async () => (await import('./globo.js')).criarGlobo,
+};
+
+async function trocarVista(nome) {
+  for (const n of Object.keys(CARREGAR)) $(`vista-${n}`).hidden = n !== nome;
+  document.querySelectorAll('[data-vista]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.vista === nome));
+  $('legenda').textContent = LEGENDAS[nome];
+  trocarVista.pedida = nome;
+  try {
+    vistas[nome] ??= (await CARREGAR[nome]())($(`vista-${nome}`), { aoEscolherPais: escolherPais, reduzido, livre });
+    if (trocarVista.pedida !== nome) return;
+    vista = vistas[nome];
+    desenharVista();
+    if (estado.pais) vista.focar(estado.pais);
+  } catch (erro) {
+    console.error(erro);
+    if (nome === 'globo') {
+      await trocarVista('mapa');
+      $('legenda').textContent = 'O globo precisa de WebGL, que está desligado neste navegador. Voltamos para o mapa.';
+    }
+  }
+}
+document.querySelectorAll('[data-vista]').forEach((b) => { b.onclick = () => trocarVista(b.dataset.vista); });
+await trocarVista('mapa');
+
+let proximo = 0;
+setInterval(() => {
+  if (replay || !filaSaltos.length || !vista?.visivel) return;
+  const s = filaSaltos[proximo++ % filaSaltos.length];
+  vista.disparar(s.de, s.para);
+}, 650);

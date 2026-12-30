@@ -3,19 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Vigília: mapa de ransomware e falhas exploradas</title>
+  <title>Atalaia: mapa de ransomware e falhas exploradas</title>
   <meta name="description" content="Casos reais de ransomware dos últimos 30 dias num mapa interativo, com destaque para o Brasil, e as falhas que estão sendo exploradas agora.">
-  <meta property="og:title" content="Vigília: mapa global de ransomware">
+  <meta property="og:title" content="Atalaia: mapa global de ransomware">
   <meta property="og:description" content="Casos dos últimos 30 dias num mapa interativo, com destaque para o Brasil.">
   <meta property="og:type" content="website">
   <meta name="theme-color" content="#050d12">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%2307141b'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23ff4326' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%23ffb52e'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%2307141b'/%3E%3Cpath d='M8.5 29 11 15h10l2.5 14z' fill='%232fd6ee'/%3E%3Cpath d='M9 15v-3h14v3z' fill='%23e8f1f2'/%3E%3Ccircle cx='16' cy='6.5' r='4' fill='%23ff5a3c'/%3E%3Ccircle cx='16' cy='6.5' r='1.7' fill='%23ffd9a0'/%3E%3Cpath d='M14.4 29v-5.2a1.6 1.6 0 0 1 3.2 0V29z' fill='%23050d12'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/src/estilo.css">
 </head>
 <body>
   <header class="topo">
-    <h1><a href="./">Vigília</a> <span>Mapa global de ransomware</span></h1>
+    <h1><a href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8.5 29 11 15h10l2.5 14z" fill="#2fd6ee"/><path d="M9 15v-3h14v3z" fill="#e8f1f2"/><circle cx="16" cy="6.5" r="4" fill="#ff5a3c"/><circle cx="16" cy="6.5" r="1.7" fill="#ffd9a0"/><path d="M14.4 29v-5.2a1.6 1.6 0 0 1 3.2 0V29z" fill="#050d12"/></svg>Atalaia</a> <span>Mapa global de ransomware</span></h1>
     <nav aria-label="Seções">
+      <a href="#analises">Análises</a>
       <a href="#noticias">Notícias</a>
       <a href="#falhas">Falhas</a>
       <a href="#fontes">Fontes</a>
@@ -25,7 +26,14 @@
       <button type="button" data-vista="mapa" aria-pressed="true">Mapa</button>
       <button type="button" data-vista="globo" aria-pressed="false">Globo 3D</button>
     </div>
+    <button type="button" id="modo-tv" class="fino" title="Tela cheia que alterna sozinha entre países e grupos">Modo TV</button>
   </header>
+
+  <section id="faixa" class="faixa" aria-label="Últimos casos" hidden>
+    <h2>Últimos casos</h2>
+    <div id="faixa-janela" class="janela"></div>
+    <button type="button" id="faixa-pausa">Pausar</button>
+  </section>
 
   <main>
     <section class="sala" aria-label="Painel de casos">
@@ -64,6 +72,12 @@
         </div>
       </div>
 
+      <div id="cena" class="cena" hidden>
+        <p id="cena-nome"></p>
+        <i><b id="cena-barra"></b></i>
+        <button type="button" id="sair-tv" class="fino">Sair do modo TV</button>
+      </div>
+
       <div class="centro">
         <div class="filtros">
           <label><span class="oculto">País</span><select id="pais"><option value="">Todos os países</option></select></label>
@@ -90,6 +104,57 @@
         </div>
         <div class="quadro q-grupos"><h2>Grupos mais ativos</h2><div id="rank-grupos" class="colunas"></div></div>
         <div class="quadro q-paises"><h2>Países mais atingidos</h2><div id="rank-paises" class="colunas"></div></div>
+      </div>
+    </section>
+
+    <section id="analises" class="analises">
+      <h2>O que mudou na semana</h2>
+      <p id="resumo-semana" class="resumo"></p>
+      <p id="filtro-analises" class="filtro-analises" hidden></p>
+
+      <div class="par">
+        <div>
+          <h3>Ritmo dos últimos 7 dias</h3>
+          <p class="sub">Total de casos somados dia a dia, comparado ao período anterior.</p>
+          <div class="comparar">
+            <div class="tracado">
+              <svg viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true">
+                <path id="linha-antes" class="antes"/><path id="linha-agora" class="agora"/>
+              </svg>
+              <div id="faixas-comparar" class="faixas"></div>
+            </div>
+            <div class="fins"><p id="fim-antes" class="antes"></p><p id="fim-agora" class="agora"></p></div>
+          </div>
+        </div>
+        <div>
+          <div class="cabeca">
+            <h3>Quem mais subiu</h3>
+            <div class="idiomas" role="group" aria-label="Comparar por">
+              <button type="button" data-campo="grupo" aria-pressed="true">Grupos</button>
+              <button type="button" data-campo="pais" aria-pressed="false">Países</button>
+              <button type="button" data-campo="setor" aria-pressed="false">Setores</button>
+            </div>
+          </div>
+          <p class="sub">Casos nos 7 dias anteriores (círculo vazio) e nos últimos 7 (círculo cheio).</p>
+          <ol id="altas" class="altas"></ol>
+        </div>
+      </div>
+
+      <div class="bloco">
+        <div class="cabeca">
+          <h3>Quando os casos aparecem</h3>
+          <p id="escala-tons" class="escala-tons" aria-label="Casos por célula"></p>
+        </div>
+        <p class="sub">Casos por dia da semana e hora, no seu fuso, somando as últimas 4 semanas.</p>
+        <table id="calor" class="calor"></table>
+        <p id="nota-calor" class="nota"></p>
+      </div>
+
+      <div class="bloco">
+        <h3>O alvo de cada grupo</h3>
+        <p class="sub">Porcentagem dos casos de cada grupo por setor, em 30 dias. Só entram casos com setor informado. Clique numa célula para ver os casos no painel.</p>
+        <div class="rola" tabindex="0" role="region" aria-label="Setores atingidos por grupo"><table id="perfil" class="perfil"></table></div>
+        <p id="sem-perfil" class="vazio" hidden>Nenhum caso com setor informado neste país.</p>
       </div>
     </section>
 
@@ -130,9 +195,10 @@
         <div><dt><a href="https://www.cve.org" rel="noopener" target="_blank">Programa CVE</a></dt><dd>Nota de gravidade CVSS, de 0 a 10. Quando há mais de uma nota publicada, vale a maior.</dd></div>
         <div><dt>Notícias</dt><dd>Títulos dos últimos 14 dias, com link para a matéria original<span id="fontes-noticias"></span>.</dd></div>
       </dl>
-      <p class="nota">Projeto pessoal, sem fins comerciais. Os números e os casos são reais. Só a posição de cada ponto dentro do país é sorteada, porque as fontes informam o país, não a cidade. Mapa: Natural Earth e <a href="https://github.com/mledoze/countries" rel="noopener" target="_blank">mledoze/countries</a> (ODbL).</p>
+      <p class="nota">Atalaia é a torre de onde se vigia o horizonte. Projeto pessoal, sem fins comerciais. Os números e os casos são reais. Só a posição de cada ponto dentro do país é sorteada, porque as fontes informam o país, não a cidade. Mapa: Natural Earth e <a href="https://github.com/mledoze/countries" rel="noopener" target="_blank">mledoze/countries</a> (ODbL).</p>
     </section>
   </main>
+  <div id="dica" class="dica" hidden></div>
   <script type="module" src="/src/main.js"></script>
 </body>
 </html>

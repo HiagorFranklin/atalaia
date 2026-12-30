@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { contar, filtrar, inicioDoDia, saltos, ultimosDias } from '../src/dados.js';
+import { acumulado, altas, calor, contar, filtrar, perfil, solAPino, inicioDoDia, saltos, ultimosDias } from '../src/dados.js';
 
 const c = (t, grupo, pais) => ({ t, grupo, pais, nome: `${grupo}${t}` });
 
@@ -22,4 +22,47 @@ test('filtros se somam e contagem ignora país vazio', () => {
   assert.equal(filtrar(l, { pais: 'BR', grupo: 'a' }).length, 1);
   assert.equal(filtrar(l, { ate: 2 }).length, 2);
   assert.deepEqual([...contar(l, 'pais')], [['BR', 2], ['US', 1]]);
+});
+
+const DIA = 86_400_000;
+const AGORA = new Date(2026, 11, 30, 15, 30).getTime();
+const v = (diasAtras, grupo, setor = null, pais = 'US') => ({ t: AGORA - diasAtras * DIA, grupo, setor, pais });
+
+test('acumulado soma só o período e termina no total', () => {
+  const l = [v(0, 'a'), v(3, 'a'), v(6.9, 'a'), v(7, 'a'), v(8, 'b'), v(20, 'b')];
+  const agora = acumulado(l, AGORA); const antes = acumulado(l, AGORA, 1);
+  assert.equal(agora.length, 57);
+  assert.equal(agora[0], 0);
+  assert.equal(agora.at(-1), 3);
+  assert.equal(antes.at(-1), 2);
+  assert.ok(agora.every((n, i) => !i || n >= agora[i - 1]));
+});
+
+test('altas: só quem subiu, com estreia para quem não tinha nenhum caso antes', () => {
+  const l = [v(1, 'novo'), v(2, 'novo'), v(1, 'volta'), v(20, 'volta'), v(1, 'cai'), v(8, 'cai'), v(9, 'cai'), v(1, 'igual'), v(8, 'igual')];
+  const r = altas(l, AGORA, 'grupo');
+  assert.deepEqual(r.map((x) => [x.chave, x.antes, x.agora, x.estreia]), [['novo', 0, 2, true], ['volta', 0, 1, false]]);
+});
+
+test('calor: 4 semanas exatas, com o grupo que mais pesou', () => {
+  const l = [v(0, 'a'), v(7, 'a'), v(14, 'b'), v(28, 'c'), v(29, 'c')];
+  const m = calor(l, AGORA);
+  assert.deepEqual(m[new Date(AGORA).getDay()][15], { n: 3, grupo: 'a', doGrupo: 2 });
+  assert.equal(m.flat().reduce((s, c) => s + c.n, 0), 3);
+});
+
+test('perfil: porcentagem sobre os casos com setor informado', () => {
+  const r = perfil([v(1, 'a', 'Saúde'), v(1, 'a', 'Saúde'), v(1, 'a', 'Varejo'), v(1, 'a'), v(1, 'b')]);
+  assert.deepEqual(r.setores, ['Saúde', 'Varejo']);
+  assert.equal(r.grupos.length, 1);
+  assert.equal(r.grupos[0].total, 3);
+  assert.equal(r.grupos[0].celulas[1].parte, 1 / 3);
+});
+
+test('Sol a pino: solstícios, equinócio e meio-dia em Greenwich', () => {
+  const [lon, lat] = solAPino(Date.parse('2026-06-21T12:00:00Z'));
+  assert.ok(Math.abs(lat - 23.4) < 0.3 && Math.abs(lon) < 1.5, `${lon} ${lat}`);
+  assert.ok(Math.abs(solAPino(Date.parse('2026-12-21T12:00:00Z'))[1] + 23.4) < 0.3);
+  const [l2, a2] = solAPino(Date.parse('2026-03-20T18:00:00Z'));
+  assert.ok(Math.abs(a2) < 0.6 && Math.abs(l2 + 90) < 3, `${l2} ${a2}`);
 });

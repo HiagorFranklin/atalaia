@@ -1,3 +1,5 @@
+import { criarAnalises } from './analises.js';
+import { criarTv } from './tv.js';
 import { contar, filtrar, inicioDoDia, saltos, ultimosDias } from './dados.js';
 
 const $ = (id) => document.getElementById(id);
@@ -26,6 +28,7 @@ const estado = { casos: [], dias: [], falhas: [], noticias: [], idioma: 'pt', qt
 const vistas = {};
 let vista = null; // o mapa ou o globo, o que estiver na tela
 let filaSaltos = [];
+let abertura = null; // quadro da animação de entrada, enquanto ela roda
 
 /* ---------- Desenho ---------- */
 
@@ -51,6 +54,7 @@ function desenhar() {
   desenharColunas();
   desenharDias();
   desenharVista();
+  if (!estado.ate && !tv.ligado) analises.desenhar(estado);
 }
 
 const horaCurta = (t) => {
@@ -160,6 +164,7 @@ function desenharDias() {
 
 function desenharVista() {
   if (!vista) return;
+  if (abertura) { cancelAnimationFrame(abertura); abertura = null; }
   // O país escolhido fica destacado, mas os outros continuam no mapa para comparar.
   const noMapa = filtrar(estado.casos, { ...estado, pais: null });
   vista.selecionar(estado.pais);
@@ -245,13 +250,71 @@ function tocar() {
   replay.quadro = requestAnimationFrame(passo);
 }
 
+const irPara = (iso) => { if (estado.pais !== iso) escolherPais(iso); };
+const analises = criarAnalises({ $, el, num, nomePais, mudar, escolherPais });
+const tv = criarTv({
+  $, estado, nomePais, mudar, focar: (iso) => vista?.focar(iso), recentrar: () => vista?.recentrar(),
+  aoSair: () => $('modo-tv').focus({ preventScroll: true }),
+});
+$('modo-tv').onclick = () => { parar(); tv.entrar(); };
+
+/* Faixa com os últimos casos */
+function desenharFaixa() {
+  const lista = estado.casos.filter((c) => c.nome && c.pais).slice(0, 20);
+  const chave = lista.map((c) => c.t).join();
+  if ($('faixa').dataset.chave === chave) return;
+  $('faixa').dataset.chave = chave;
+  $('faixa').hidden = !lista.length;
+  const montar = (copia) => {
+    const ul = el('ul', {}, ...lista.map((c) => {
+      const b = el('button', { type: 'button', title: `Ver ${nomePais(c.pais)} no mapa`, onclick: () => irPara(c.pais) },
+        el('time', { textContent: horaCurta(c.t), dateTime: new Date(c.t).toISOString() }), el('strong', { textContent: c.nome }),
+        el('span', { textContent: nomePais(c.pais) }), el('em', { textContent: c.grupo }));
+      if (copia) b.tabIndex = -1;
+      return el('li', { className: c.pais === 'BR' ? 'br' : '' }, b);
+    }));
+    if (copia) ul.setAttribute('aria-hidden', 'true');
+    return ul;
+  };
+  // A segunda cópia emenda no fim da primeira, para a faixa não ter começo nem fim.
+  const trilho = el('div', { className: 'trem' }, montar(false), ...(reduzido ? [] : [montar(true)]));
+  $('faixa-janela').replaceChildren(trilho);
+  trilho.style.animationDuration = `${Math.round(trilho.firstChild.scrollWidth / 45)}s`;
+}
+$('faixa-pausa').hidden = reduzido;
+$('faixa-pausa').onclick = () => {
+  const parada = $('faixa').classList.toggle('parada');
+  $('faixa-pausa').textContent = parada ? 'Continuar' : 'Pausar';
+};
+
+/** Entrada: os 30 dias acendem no mapa em ordem, uma vez por visita. Qualquer ação interrompe. */
+function abrir() {
+  const fila = estado.casos.toReversed();
+  if (!fila.length || !vista) return;
+  const inicio = performance.now();
+  const passo = () => {
+    const f = Math.min(1, (performance.now() - inicio) / 2800);
+    if (f === 1) { abertura = null; $('numero').textContent = num(fila.length); desenharVista(); return; }
+    const ate = estado.dias[0] + (estado.verificadoEm - estado.dias[0]) * (1 - (1 - f) ** 2);
+    const n = fila.findIndex((c) => c.t > ate); const acesos = fila.slice(0, n < 0 ? fila.length : n);
+    vista.mostrar(acesos, contar(acesos, 'pais'), nomePais, ate);
+    $('numero').textContent = num(acesos.length);
+    abertura = requestAnimationFrame(passo);
+  };
+  passo();
+}
+const primeiraVisita = () => {
+  if (reduzido || document.hidden) return false;
+  try { const viu = sessionStorage.getItem('abertura'); sessionStorage.setItem('abertura', '1'); return !viu; } catch { return false; }
+};
+
 $('so-brasil').onclick = () => escolherPais('BR');
 $('pais').onchange = (e) => { estado.pais = null; if (e.target.value) escolherPais(e.target.value); else { mudar({}); vista?.recentrar(); } };
 $('tocar').onclick = tocar;
 $('mais').onclick = () => vista?.aproximar(0.82);
 $('menos').onclick = () => vista?.aproximar(1.22);
 $('mais-casos').onclick = () => { estado.qtdCasos += 50; desenharCasos(filtrar(estado.casos, estado)); };
-document.querySelectorAll('.idiomas button').forEach((b, _, todos) => {
+document.querySelectorAll('[data-idioma]').forEach((b, _, todos) => {
   b.onclick = () => {
     Object.assign(estado, { idioma: b.dataset.idioma, qtdNoticias: 12 });
     todos.forEach((x) => x.setAttribute('aria-pressed', x === b));
@@ -286,6 +349,7 @@ async function carregar() {
     const lista = [...contar(estado.casos, 'pais').keys()].map((iso) => [iso, nomePais(iso)]).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
     $('pais').replaceChildren(new Option('Todos os países', ''), ...lista.map(([iso, n]) => new Option(n, iso)));
     if (!replay) desenhar();
+    desenharFaixa();
   } else if (!estado.casos.length) {
     $('numero').textContent = '–';
     $('lista-casos').replaceChildren(avisoTabela(4, 'Os casos não carregaram. Recarregue a página em alguns minutos.'));
@@ -319,7 +383,7 @@ const livre = () => {
   return sobre ? { x: c.left - p.left, y: c.top - p.top + 50, w: c.width, h: c.height - 50 - 66 } : { x: 0, y: 0, w: p.width, h: p.height };
 };
 const LEGENDAS = {
-  mapa: 'Cada ponto é um caso, sorteado dentro do país. Em amarelo, os das últimas 24 horas. Os traços ligam vítimas seguidas do mesmo grupo, não a origem do ataque.',
+  mapa: 'Cada ponto é um caso, sorteado dentro do país. Em amarelo, os das últimas 24 horas. A sombra é a noite neste momento. Os traços ligam vítimas seguidas do mesmo grupo, não a origem do ataque.',
   globo: 'Cada coluna é um país. Os traços ligam vítimas seguidas do mesmo grupo, não a origem do ataque.',
 };
 const CARREGAR = {
@@ -348,10 +412,11 @@ async function trocarVista(nome) {
 }
 document.querySelectorAll('[data-vista]').forEach((b) => { b.onclick = () => trocarVista(b.dataset.vista); });
 await trocarVista('mapa');
+if (primeiraVisita()) abrir();
 
 let proximo = 0;
 setInterval(() => {
-  if (replay || !filaSaltos.length || !vista?.visivel) return;
+  if (replay || abertura || !filaSaltos.length || !vista?.visivel) return;
   const s = filaSaltos[proximo++ % filaSaltos.length];
   vista.disparar(s.de, s.para);
 }, 650);

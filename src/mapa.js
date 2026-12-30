@@ -1,7 +1,8 @@
 // Mapa plano: cada ponto é um caso, sorteado dentro do país (as fontes só informam o país).
-import { geoGraticule, geoMercator, geoPath } from 'd3-geo';
+import { geoCircle, geoGraticule, geoMercator, geoPath } from 'd3-geo';
 import { select } from 'd3-selection';
 import { zoom as criarZoom, zoomIdentity } from 'd3-zoom';
+import { solAPino } from './dados.js';
 import { COR, costa, divisas, formaPorIso, isoPorNumero, porIso, terras } from './geo.js';
 
 const DIA_MS = 86_400_000;
@@ -15,6 +16,12 @@ const COSTA = p2d(costa);
 const GRADE = p2d(geoGraticule().step([15, 15]).extent([[-180, -75], [180, 80]])());
 const formas = new Map([...formaPorIso].map(([iso, f]) => [iso, p2d(f)]));
 const centro = (iso) => { const p = porIso.get(iso); return p ? projecao([p.lon, p.lat]) : null; };
+
+/** Lado noturno da Terra agora, em três faixas: pôr do sol, crepúsculo e noite fechada. */
+const noite = (t) => {
+  const [lon, lat] = solAPino(t);
+  return [90, 84, 78].map((raio) => p2d(geoCircle().center([lon + 180, -lat]).radius(raio)()));
+};
 
 const testador = document.createElement('canvas').getContext('2d');
 
@@ -81,6 +88,7 @@ export function criarMapa(palco, { aoEscolherPais, reduzido, livre }) {
   let t = zoomIdentity;
   let casos = []; let agora = Date.now();
   let contagens = new Map(); let nomear = (x) => x;
+  let sombra = noite(Date.now());
   let selecionado = null; let rastro = []; let vivos = []; let ondas = [];
   const paraTela = ([x, y]) => [t.applyX(x), t.applyY(y)];
 
@@ -94,6 +102,8 @@ export function criarMapa(palco, { aoEscolherPais, reduzido, livre }) {
     base.fillStyle = COR.terra; base.fill(TERRA);
     const sel = formas.get(selecionado);
     if (sel) { base.fillStyle = COR.escolhido; base.fill(sel); }
+    base.fillStyle = COR.noite;
+    for (const faixa of sombra) base.fill(faixa);
     base.strokeStyle = COR.divisa; base.lineWidth = 0.7 * px; base.stroke(DIVISAS);
     base.strokeStyle = COR.costa; base.lineWidth = 0.9 * px; base.stroke(COSTA);
     base.strokeStyle = COR.destaque;
@@ -252,6 +262,7 @@ export function criarMapa(palco, { aoEscolherPais, reduzido, livre }) {
   new IntersectionObserver(([e]) => { visivel = e.isIntersecting; if (visivel) acordar(); }).observe(palco);
   document.fonts.load('600 14px "Sofia Sans Condensed Variable"').then(() => w && desenharPontos());
   medir();
+  setInterval(() => { sombra = noite(Date.now()); if (visivel && !document.hidden) desenharBase(); }, 60_000);
 
   return {
     mostrar(novos, novasContagens, nome, quando) {

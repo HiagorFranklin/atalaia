@@ -12,7 +12,7 @@ const CACHE = path.join(RAIZ, '.cache');
 const VITIMAS = 'https://data.ransomware.live';
 const CISA = 'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json';
 const MITRE = 'https://cveawg.mitre.org/api/cve/';
-const PUBLICO = process.env.VIGILIA_PUBLICO === '1'; // ligado só na publicação
+const PUBLICO = process.env.ATALAIA_PUBLICO === '1'; // ligado só na publicação
 const INTERVALO_MIN = 30 * 60_000; // a fonte só renova os dados a cada 30 minutos
 const ESPERA_429 = 5 * 60_000;
 const CABECALHOS = { 'user-agent': 'painel-de-ameacas/0.1', accept: 'application/json' };

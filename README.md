@@ -1,4 +1,4 @@
-# Vigília
+# Atalaia
 
 Painel com casos reais de ransomware dos últimos 30 dias num mapa interativo ou globo 3D, notícias de segurança e as falhas que estão sendo exploradas agora.
 
@@ -21,7 +21,9 @@ Abre em http://localhost:5190. Com o servidor ligado, os dados são atualizados 
 
 - `coletor/`: baixa as fontes e reduz tudo a dois arquivos pequenos. Se uma fonte falhar, o último arquivo bom continua valendo.
 - `coletor/noticias.js`: lista de feeds e filtros. Para incluir ou tirar uma fonte, edite `FEEDS`.
-- `src/dados.js`: filtros, contagens e ligações entre vítimas.
+- `src/dados.js`: filtros, contagens, comparações entre semanas e posição do Sol.
+- `src/analises.js`: seção "O que mudou na semana".
+- `src/tv.js`: modo TV, em tela cheia, que alterna entre países e grupos.
 - `src/geo.js`: países e cores usados pelo mapa e pelo globo.
 - `src/mapa.js`: mapa plano em canvas (visão padrão).
 - `src/globo.js`: globo em Three.js, carregado só quando alguém abre.
@@ -30,6 +32,7 @@ Abre em http://localhost:5190. Com o servidor ligado, os dados são atualizados 
 ## Decisões
 
 - **Os casos e os números são reais.** Nenhuma fonte informa a origem dos ataques, então cada traço liga duas vítimas seguidas do mesmo grupo.
+- O horário de um caso é o de quando ele foi encontrado. Grupos costumam publicar listas inteiras de uma vez, e o mapa de calor avisa quando um só grupo domina o pico.
 - As fontes só informam o país. A posição do ponto dentro dele é sorteada, sempre a mesma para o mesmo caso, e a legenda avisa isso.
 - A descrição escrita pelos criminosos e o link para o site deles nunca são gravados.
 - Das notícias, só guardamos título, link, data e fonte. O texto fica no site de origem.

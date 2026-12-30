@@ -11,7 +11,7 @@ try {
   exigir(casos.length > 0, 'nenhum caso');
   exigir(falhas.length > 0, 'nenhuma falha');
   exigir(noticias.length > 0, 'nenhuma notícia');
-  exigir(casos.every((c, i) => c.nome === null || i < NOMES_RECENTES || c.pais === 'BR'), 'há nomes que não deveriam ir para o site público (rode a coleta com VIGILIA_PUBLICO=1)');
+  exigir(casos.every((c, i) => c.nome === null || i < NOMES_RECENTES || c.pais === 'BR'), 'há nomes que não deveriam ir para o site público (rode a coleta com ATALAIA_PUBLICO=1)');
   exigir(casos.every((c) => !/access code|\.onion|https?:|t\.me\/|password\s*[:=]/i.test(c.nome ?? '')), 'há nome com link ou código dos criminosos');
   exigir(casos.every((c) => Object.keys(c).every((k) => ['t', 'nome', 'grupo', 'pais', 'setor'].includes(k))), 'há campos inesperados nos casos');
 } catch (erro) {

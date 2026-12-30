@@ -252,10 +252,18 @@ td em { font-style: normal; font-weight: 600; color: var(--caso); font-size: .94
 .zero { color: #6f868e; }
 .dica { position: fixed; left: 0; top: 0; z-index: 20; max-width: min(320px, calc(100vw - 16px)); padding: 7px 10px; background: var(--papel); color: var(--fundo); font: 500 .96rem/1.3 'Sofia Sans Variable', sans-serif; border-radius: 3px; pointer-events: none; }
 
+.como-instalar { margin: auto; width: min(440px, calc(100vw - 32px)); padding: 24px; background: var(--quadro); color: var(--papel); border: 1px solid var(--bruma); border-radius: 3px; }
+.como-instalar::backdrop { background: rgb(2 6 9 / .75); }
+.como-instalar p { margin-top: 8px; }
+.como-instalar ol { list-style: decimal; margin: 16px 0; padding-left: 1.4em; display: grid; gap: 8px; }
+.como-instalar button { margin-top: 18px; min-height: 44px; padding: 0 18px; font-size: 1rem; }
+#instalar { min-height: 40px; }
+#instalar[hidden] { display: none; }
+
 /* Modo TV */
 .cena { position: relative; z-index: 2; }
 .tv { overflow: hidden; }
-.tv .topo nav, .tv .alternar, .tv #modo-tv, .tv .filtros, .tv .zoom, .tv #tocar, .tv #mais-casos, .tv .faixa > button, .tv main > :not(.sala) { display: none; }
+.tv .topo nav, .tv .alternar, .tv #modo-tv, .tv #instalar, .tv .filtros, .tv .zoom, .tv #tocar, .tv #mais-casos, .tv .faixa > button, .tv main > :not(.sala) { display: none; }
 .tv .sala { height: calc(100svh - 100px); grid-template-columns: 15.6rem minmax(0, 1fr) clamp(24rem, 31vw, 31rem); }
 .tv .rolagem { overflow: hidden !important; }
 .cena[hidden] { display: none; }

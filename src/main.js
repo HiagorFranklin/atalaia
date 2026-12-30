@@ -1,4 +1,5 @@
 import { criarAnalises } from './analises.js';
+import { prepararInstalacao } from './instalar.js';
 import { criarTv } from './tv.js';
 import { contar, filtrar, inicioDoDia, saltos, ultimosDias } from './dados.js';
 
@@ -366,12 +367,15 @@ async function carregar() {
 function situar() {
   if (!estado.verificadoEm) return;
   const velho = Date.now() - estado.verificadoEm > 6 * 3_600_000;
-  $('situacao').textContent = `${velho ? 'Dados desatualizados, verificados' : 'Dados verificados'} ${haQuanto(estado.verificadoEm)}`;
+  $('situacao').textContent = `${navigator.onLine ? '' : 'Sem internet. '}${velho ? 'Dados desatualizados, verificados' : 'Dados verificados'} ${haQuanto(estado.verificadoEm)}`;
 }
 
+prepararInstalacao({ $, el });
 await carregar();
 setInterval(carregar, 5 * 60_000);
 setInterval(situar, 60_000);
+addEventListener('online', carregar);
+addEventListener('offline', situar);
 
 /* ---------- Mapa e globo ---------- */
 

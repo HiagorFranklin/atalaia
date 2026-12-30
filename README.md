@@ -27,6 +27,7 @@ Abre em http://localhost:5190. Com o servidor ligado, os dados são atualizados 
 - `src/geo.js`: países e cores usados pelo mapa e pelo globo.
 - `src/mapa.js`: mapa plano em canvas (visão padrão).
 - `src/globo.js`: globo em Three.js, carregado só quando alguém abre.
+- `src/instalar.js` e `src/sw.js`: botão "Instalar" e uso sem internet, só na versão publicada (`npm run build`).
 - `src/main.js`: tela e interações.
 
 ## Decisões

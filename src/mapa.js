@@ -260,7 +260,7 @@ export function criarMapa(palco, { aoEscolherPais, reduzido, livre }) {
   };
   new ResizeObserver(medir).observe(palco);
   new IntersectionObserver(([e]) => { visivel = e.isIntersecting; if (visivel) acordar(); }).observe(palco);
-  document.fonts.load('600 14px "Sofia Sans Condensed Variable"').then(() => w && desenharPontos());
+  document.fonts.load('600 14px "Sofia Sans Condensed Variable"', 'A').then(() => w && desenharPontos(), () => {});
   medir();
   setInterval(() => { sombra = noite(Date.now()); if (visivel && !document.hidden) desenharBase(); }, 60_000);
 

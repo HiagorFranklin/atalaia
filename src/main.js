@@ -1,7 +1,7 @@
 import { criarAnalises } from './analises.js';
 import { prepararInstalacao } from './instalar.js';
 import { criarTv } from './tv.js';
-import { contar, filtrar, inicioDoDia, saltos, ultimosDias } from './dados.js';
+import { chaveCaso, contar, filaRecente, filtrar, inicioDoDia, saltos, ultimosDias } from './dados.js';
 
 const $ = (id) => document.getElementById(id);
 const reduzido = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -29,6 +29,7 @@ const estado = { casos: [], dias: [], falhas: [], noticias: [], idioma: 'pt', qt
 const vistas = {};
 let vista = null; // o mapa ou o globo, o que estiver na tela
 let filaSaltos = [];
+let novos = new Set(); // casos que entraram com a página aberta
 let abertura = null; // quadro da animação de entrada, enquanto ela roda
 
 /* ---------- Desenho ---------- */
@@ -66,7 +67,7 @@ const horaCurta = (t) => {
 function desenharCasos(visiveis) {
   $('titulo-casos').textContent = estado.dia ? `Casos de ${dataLonga(estado.dia)}` : estado.ate ? `Casos até ${dataLonga(estado.ate)}` : 'Casos mais recentes';
   const comNome = visiveis.filter((c) => c.nome);
-  const linhas = comNome.slice(0, estado.ate ? 25 : estado.qtdCasos).map((c) => el('tr', { className: c.pais === 'BR' ? 'br' : '' },
+  const linhas = comNome.slice(0, estado.ate ? 25 : estado.qtdCasos).map((c) => el('tr', { className: `${c.pais === 'BR' ? 'br' : ''} ${novos.has(chaveCaso(c)) ? 'novo' : ''}` },
     el('td', { textContent: horaCurta(c.t), title: new Date(c.t).toLocaleString('pt-BR') }),
     el('td', {}, el('strong', { textContent: c.nome }), el('small', { textContent: c.setor ?? '' })),
     el('td', { textContent: c.pais ? nomePais(c.pais) : 'Não informado' }),
@@ -179,6 +180,7 @@ function desenharVista() {
     vista.chaveRastro = chave;
   }
   filaSaltos = pares.slice(-80);
+  prepararFila();
 }
 
 function desenharFalhas() {
@@ -282,10 +284,68 @@ function desenharFaixa() {
   $('faixa-janela').replaceChildren(trilho);
   trilho.style.animationDuration = `${Math.round(trilho.firstChild.scrollWidth / 45)}s`;
 }
+
+/* Agora: o mapa repete os casos do último dia, um a um, e interrompe quando chega caso novo */
+const PASSO = 2600; const PASSO_NOVO = 5000;
+let fila = { doDia: true, casos: [] }; let iFila = 0; let chegadas = []; let parado = false;
+function prepararFila() {
+  const antes = fila.casos[0];
+  fila = filaRecente(filtrar(estado.casos, { pais: estado.pais, grupo: estado.grupo, setor: estado.setor }), estado.verificadoEm);
+  if (!antes || !fila.casos[0] || chaveCaso(antes) !== chaveCaso(fila.casos[0])) iFila = 0;
+  $('agora').hidden = !fila.casos.length;
+  if ((reduzido || !$('agora-titulo').textContent) && fila.casos.length) cartao(fila.casos.at(-1), 'Caso mais recente');
+}
+function cartao(c, titulo, nova = false) {
+  $('agora').classList.toggle('nova', nova);
+  $('agora-titulo').textContent = titulo;
+  $('agora-hora').textContent = inicioDoDia(c.t) === inicioDoDia(Date.now()) ? horaCurta(c.t) : `${horaCurta(c.t)}, ${new Date(c.t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+  $('agora-nome').textContent = c.nome ?? 'Empresa não listada aqui';
+  $('agora-onde').textContent = `${nomePais(c.pais)}, grupo ${c.grupo}`;
+}
+function avisar(texto) {
+  $('agora-aviso').textContent = texto;
+  clearTimeout(avisar.fim);
+  avisar.fim = setTimeout(() => { $('agora-aviso').textContent = ''; }, 20_000);
+}
+function anunciarProximo() {
+  let espera = PASSO;
+  if (!parado && !replay && !abertura && vista?.visivel && fila.casos.length) {
+    // Com filtro ligado, só anuncia as chegadas que passam por ele
+    chegadas = filtrar(chegadas, { pais: estado.pais, grupo: estado.grupo, setor: estado.setor });
+    const nova = chegadas.shift();
+    // Na fila, o caso novo já vem com o país da vítima anterior do grupo
+    const c = nova ? fila.casos.find((x) => chaveCaso(x) === chaveCaso(nova)) ?? nova : fila.casos[iFila++ % fila.casos.length];
+    if (nova) espera = PASSO_NOVO;
+    cartao(c, nova ? 'Acabou de entrar' : fila.doDia ? 'Últimas 24 horas, em ordem' : 'Casos mais recentes, em ordem', Boolean(nova));
+    vista.anunciar(c, c.nome, espera, Boolean(nova));
+    if (c.de) vista.disparar(c.de, c.pais);
+  }
+  setTimeout(anunciarProximo, espera);
+}
+/** Compara com o que já estava na tela e põe os casos novos na frente da fila. */
+function receberNovos(antigos) {
+  const entrou = estado.casos.filter((c) => !antigos.has(chaveCaso(c)));
+  novos = new Set(entrou.map(chaveCaso));
+  if (!entrou.length) return;
+  const comPais = entrou.filter((c) => c.pais).slice(0, 12).reverse();
+  chegadas.push(...comPais);
+  avisar(entrou.length === 1 ? '1 caso novo no mundo agora' : `${num(entrou.length)} casos novos no mundo agora`);
+}
+function desdeUltimaVisita() {
+  const maisNovo = estado.casos[0]?.t; if (!maisNovo) return;
+  try {
+    const visto = Number(localStorage.getItem('atalaia-visto'));
+    const n = visto ? estado.casos.filter((c) => c.t > visto).length : 0;
+    if (n) avisar(n === 1 ? '1 caso novo desde a sua última visita' : `${num(n)} casos novos desde a sua última visita`);
+    localStorage.setItem('atalaia-visto', maisNovo);
+  } catch { /* navegador sem armazenamento: segue sem o aviso */ }
+}
+
 $('faixa-pausa').hidden = reduzido;
 $('faixa-pausa').onclick = () => {
-  const parada = $('faixa').classList.toggle('parada');
-  $('faixa-pausa').textContent = parada ? 'Continuar' : 'Pausar';
+  parado = $('faixa').classList.toggle('parada');
+  $('agora').classList.toggle('parada', parado);
+  $('faixa-pausa').textContent = parado ? 'Continuar' : 'Pausar';
 };
 
 /** Entrada: os 30 dias acendem no mapa em ordem, uma vez por visita. Qualquer ação interrompe. */
@@ -333,47 +393,62 @@ $('mais-falhas').onclick = () => { estado.todasFalhas = true; desenharFalhas(); 
 
 /* ---------- Dados ---------- */
 
+// Devolve null quando o arquivo não mudou desde a última consulta.
+const textos = new Map();
 const buscar = async (arq) => {
   const r = await fetch(`./dados/${arq}`, { cache: 'no-cache' });
   if (!r.ok) throw new Error(`${arq}: ${r.status}`);
-  return r.json();
+  const texto = await r.text();
+  if (textos.get(arq) === texto) return null;
+  const dado = JSON.parse(texto);
+  textos.set(arq, texto);
+  return dado;
 };
 
+let ultimaBusca = 0;
 async function carregar() {
+  ultimaBusca = Date.now();
   const [casos, falhas, noticias] = await Promise.allSettled(['casos.json', 'falhas.json', 'noticias.json'].map(buscar));
-  if (casos.status === 'fulfilled') {
+  if (casos.status === 'fulfilled' && casos.value) {
     const novo = casos.value;
+    const antigos = estado.casos.length ? new Set(estado.casos.map(chaveCaso)) : null;
     estado.dias = ultimosDias(Date.now());
     estado.verificadoEm = novo.verificadoEm;
     estado.casos = novo.casos.filter((c) => c.t >= estado.dias[0]);
+    if (antigos) receberNovos(antigos);
+    desdeUltimaVisita.feita ??= desdeUltimaVisita() ?? true;
     if (estado.dia && !estado.dias.includes(estado.dia)) estado.dia = null;
     const lista = [...contar(estado.casos, 'pais').keys()].map((iso) => [iso, nomePais(iso)]).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR'));
     $('pais').replaceChildren(new Option('Todos os países', ''), ...lista.map(([iso, n]) => new Option(n, iso)));
     if (!replay) desenhar();
     desenharFaixa();
-  } else if (!estado.casos.length) {
+  } else if (casos.status === 'rejected' && !estado.casos.length) {
     $('numero').textContent = '–';
     $('lista-casos').replaceChildren(avisoTabela(4, 'Os casos não carregaram. Recarregue a página em alguns minutos.'));
   }
-  if (falhas.status === 'fulfilled') { estado.falhas = falhas.value.falhas; $('num-criticas').textContent = num(estado.falhas.filter((f) => f.nota >= 9).length); desenharFalhas(); }
+  if (falhas.status === 'fulfilled') { if (falhas.value) { estado.falhas = falhas.value.falhas; $('num-criticas').textContent = num(estado.falhas.filter((f) => f.nota >= 9).length); desenharFalhas(); } }
   else if (!estado.falhas.length) $('lista-falhas').replaceChildren(avisoTabela(5, 'As falhas não carregaram. Recarregue a página em alguns minutos.'));
-  if (noticias.status === 'fulfilled') { estado.noticias = noticias.value.noticias; desenharNoticias();
+  if (noticias.status === 'fulfilled') { if (noticias.value) { estado.noticias = noticias.value.noticias; desenharNoticias();
     const fontes = [...new Set(estado.noticias.map((n) => n.fonte))].sort((a, b) => a.localeCompare(b, 'pt'));
     $('fontes-noticias').textContent = fontes.length ? `: ${new Intl.ListFormat('pt-BR').format(fontes)}` : '';
-  }
+  } }
   else if (!estado.noticias.length) $('lista-noticias').replaceChildren(el('li', { className: 'vazio', textContent: 'As notícias não carregaram. Recarregue a página em alguns minutos.' }));
   situar();
 }
 function situar() {
   if (!estado.verificadoEm) return;
-  const velho = Date.now() - estado.verificadoEm > 6 * 3_600_000;
-  $('situacao').textContent = `${navigator.onLine ? '' : 'Sem internet. '}${velho ? 'Dados desatualizados, verificados' : 'Dados verificados'} ${haQuanto(estado.verificadoEm)}`;
+  const velho = Date.now() - estado.verificadoEm > 2 * 3_600_000;
+  const proxima = estado.verificadoEm + 32 * 60_000; // 30 de espera e cerca de 2 para coletar e publicar
+  const aviso = proxima > Date.now() && navigator.onLine ? `, próxima por volta das ${new Date(proxima).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : '';
+  $('situacao').replaceChildren(`${navigator.onLine ? '' : 'Sem internet. '}${velho ? 'Dados antigos, verificados' : 'Atualizado'} ${haQuanto(estado.verificadoEm)}`, el('span', { className: 'proxima' }, aviso));
+  $('situacao').title = aviso && `Próxima atualização${aviso.replace(', próxima', '')}`;
 }
 
 prepararInstalacao({ $, el });
 await carregar();
-setInterval(carregar, 5 * 60_000);
-setInterval(situar, 60_000);
+setInterval(() => { if (!document.hidden) carregar(); }, 60_000);
+setInterval(situar, 30_000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - ultimaBusca > 60_000) carregar(); });
 addEventListener('online', carregar);
 addEventListener('offline', situar);
 
@@ -387,7 +462,7 @@ const livre = () => {
   return sobre ? { x: c.left - p.left, y: c.top - p.top + 50, w: c.width, h: c.height - 50 - 66 } : { x: 0, y: 0, w: p.width, h: p.height };
 };
 const LEGENDAS = {
-  mapa: 'Cada ponto é um caso, sorteado dentro do país. Em amarelo, os das últimas 24 horas. A sombra é a noite neste momento. Os traços ligam vítimas seguidas do mesmo grupo, não a origem do ataque.',
+  mapa: 'Cada ponto é um caso, sorteado dentro do país. Em amarelo, os das últimas 24 horas. A sombra é a noite agora. Os traços ligam vítimas seguidas do mesmo grupo, não a origem do ataque.',
   globo: 'Cada coluna é um país. Os traços ligam vítimas seguidas do mesmo grupo, não a origem do ataque.',
 };
 const CARREGAR = {
@@ -417,10 +492,11 @@ async function trocarVista(nome) {
 document.querySelectorAll('[data-vista]').forEach((b) => { b.onclick = () => trocarVista(b.dataset.vista); });
 await trocarVista('mapa');
 if (primeiraVisita()) abrir();
+if (!reduzido) anunciarProximo();
 
 let proximo = 0;
 setInterval(() => {
-  if (replay || abertura || !filaSaltos.length || !vista?.visivel) return;
+  if (replay || abertura || parado || !filaSaltos.length || !vista?.visivel) return;
   const s = filaSaltos[proximo++ % filaSaltos.length];
   vista.disparar(s.de, s.para);
-}, 650);
+}, 1000);

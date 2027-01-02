@@ -4,20 +4,24 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: '23 * * * *' # de hora em hora
+    # Reserva: o GitHub atrasa horas aqui. Quem dita o ritmo é o job "proxima", no fim do arquivo.
+    - cron: '23 */2 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: publicar
-  cancel-in-progress: false
-
 jobs:
   montar:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    concurrency:
+      group: montar
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      agendar: ${{ steps.relogio.outputs.agendar }}
     env:
       ATALAIA_PUBLICO: '1'
     steps:
@@ -58,10 +62,22 @@ jobs:
         with:
           path: dist
 
+      # Só pode haver uma espera por vez: se outra execução já está esperando, esta não agenda.
+      - id: relogio
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          outras=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/publicar.yml/runs?status=waiting&per_page=20" --jq "[.workflow_runs[] | select(.id != $GITHUB_RUN_ID)] | length" || echo 0)
+          echo "Execuções já esperando: $outras"
+          if [ "$outras" = "0" ]; then echo "agendar=sim"; else echo "agendar=nao"; fi >> "$GITHUB_OUTPUT"
+
   publicar:
     needs: montar
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: pages
     permissions:
       pages: write
       id-token: write
@@ -71,3 +87,18 @@ jobs:
     steps:
       - id: pagina
         uses: actions/deploy-pages@v5
+
+  # O ambiente "intervalo" segura este job por 30 minutos sem ocupar máquina. Depois, ele chama a próxima atualização.
+  # 30 minutos é o limite: o ransomware.live só renova os dados nesse ritmo e não aceita consultas mais frequentes.
+  proxima:
+    needs: [montar, publicar]
+    if: always() && needs.montar.outputs.agendar != 'nao'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    environment: intervalo
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run publicar.yml -R "$GITHUB_REPOSITORY" --ref main

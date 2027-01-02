@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { acumulado, altas, calor, contar, filtrar, perfil, solAPino, inicioDoDia, saltos, ultimosDias } from '../src/dados.js';
+import { acumulado, altas, calor, filaRecente, contar, filtrar, perfil, solAPino, inicioDoDia, saltos, ultimosDias } from '../src/dados.js';
 
 const c = (t, grupo, pais) => ({ t, grupo, pais, nome: `${grupo}${t}` });
 
@@ -65,4 +65,14 @@ test('Sol a pino: solstícios, equinócio e meio-dia em Greenwich', () => {
   assert.ok(Math.abs(solAPino(Date.parse('2026-12-21T12:00:00Z'))[1] + 23.4) < 0.3);
   const [l2, a2] = solAPino(Date.parse('2026-03-20T18:00:00Z'));
   assert.ok(Math.abs(a2) < 0.6 && Math.abs(l2 + 90) < 3, `${l2} ${a2}`);
+});
+
+test('fila recente: último dia em ordem, com a origem do mesmo grupo', () => {
+  const l = [v(0.1, 'a', null, 'FR'), v(0.2, 'b', null, 'US'), v(0.3, 'a', null, 'BR'), v(0.4, 'b', null, 'US'), v(0.5, 'c', null, 'IT'), v(3, 'a', null, 'JP'), v(0.6, 'd', null, null)];
+  const r = filaRecente(l, AGORA);
+  assert.equal(r.doDia, true);
+  assert.deepEqual(r.casos.map((c) => [c.pais, c.de]), [['IT', null], ['US', null], ['BR', 'JP'], ['US', null], ['FR', 'BR']]);
+  const pouco = filaRecente(l.slice(4), AGORA);
+  assert.equal(pouco.doDia, false);
+  assert.deepEqual(pouco.casos.map((c) => c.pais), ['JP', 'IT']);
 });

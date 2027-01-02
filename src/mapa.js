@@ -89,6 +89,7 @@ export function criarMapa(palco, { aoEscolherPais, reduzido, livre }) {
   let casos = []; let agora = Date.now();
   let contagens = new Map(); let nomear = (x) => x;
   let sombra = noite(Date.now());
+  let destaque = null; // caso anunciado agora: anel no ponto e nome ao lado
   let selecionado = null; let rastro = []; let vivos = []; let ondas = [];
   const paraTela = ([x, y]) => [t.applyX(x), t.applyY(y)];
 
@@ -174,6 +175,31 @@ export function criarMapa(palco, { aoEscolherPais, reduzido, livre }) {
 
   const desenharTudo = () => { desenharBase(); desenharPontos(); };
 
+  const desenharDestaque = (c, hora) => {
+    const { p, texto, inicio, dura, cor, area } = destaque;
+    const f = (hora - inicio) / dura; if (f >= 1) return false;
+    const [x, y] = paraTela(p);
+    if (x < area.x || x > area.x + area.w || y < area.y - 20 || y > area.y + area.h + 30) return true;
+    const some = Math.min(1, f / 0.06, (1 - f) / 0.12);
+    c.strokeStyle = cor; c.fillStyle = cor;
+    for (const atraso of [0, 0.14]) {
+      const g = (f - atraso) / 0.5; if (g <= 0 || g >= 1) continue;
+      c.globalAlpha = 1 - g; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 5 + 40 * (1 - (1 - g) ** 3), 0, 7); c.stroke();
+    }
+    c.globalAlpha = some; c.lineWidth = 1.5;
+    c.beginPath(); c.arc(x, y, 3, 0, 7); c.fill();
+    c.beginPath(); c.arc(x, y, 7.5, 0, 7); c.stroke();
+    if (texto) {
+      c.font = '650 15px "Sofia Sans Condensed Variable", sans-serif'; c.textAlign = 'left';
+      const m = c.measureText(texto).width + 16;
+      const tx = Math.max(area.x, Math.min(area.x + area.w - m, x - m / 2)); const ty = y - 44 < area.y - 40 ? y + 16 : y - 42;
+      c.beginPath(); c.moveTo(x, ty > y ? y + 8 : y - 8); c.lineTo(x, ty > y ? ty : ty + 24); c.stroke();
+      c.fillRect(tx, ty, m, 24); c.fillStyle = COR.fundo; c.fillText(texto, tx + 8, ty + 17);
+    }
+    c.globalAlpha = 1;
+    return true;
+  };
+
   // Traços e ondas em movimento
   let quadro = 0; let visivel = false;
   const animar = () => {
@@ -206,7 +232,8 @@ export function criarMapa(palco, { aoEscolherPais, reduzido, livre }) {
       return true;
     });
     c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
-    if (visivel && (vivos.length || ondas.length)) quadro = requestAnimationFrame(animar);
+    if (destaque && !desenharDestaque(c, hora)) destaque = null;
+    if (visivel && (vivos.length || ondas.length || destaque)) quadro = requestAnimationFrame(animar);
   };
   const acordar = () => { if (!quadro && visivel) quadro = requestAnimationFrame(animar); };
   const pulsar = (iso) => {
@@ -277,6 +304,13 @@ export function criarMapa(palco, { aoEscolherPais, reduzido, livre }) {
       acordar();
     },
     pulsar,
+    anunciar(caso, texto, dura, nova) {
+      const p = caso.pais && lugar(caso);
+      if (!p || reduzido) return;
+      const curto = texto && texto.length > 34 ? `${texto.slice(0, 33).trimEnd()}…` : texto;
+      destaque = { p, texto: curto, dura, inicio: performance.now(), cor: nova ? COR.destaque : COR.recente, area: livre() };
+      acordar();
+    },
     focar(iso) {
       const p = centro(iso); if (!p) return;
       const a = livre(); const forma = principal(iso); const k0 = enquadrar().k;

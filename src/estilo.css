@@ -94,7 +94,7 @@ a.ficha:hover, button.ficha:hover { border-color: var(--bruma); }
 .centro > * { pointer-events: auto; }
 .filtros, .ativos { display: flex; flex-wrap: wrap; gap: 8px; }
 .ativos:empty { display: none; }
-.filtros { position: absolute; top: 0; left: 0; right: 0; }
+.filtros { position: absolute; top: 0; left: 0; right: calc(min(300px, 48%) + 10px); }
 .filtros select, .filtros button, .largo { min-height: 40px; padding: 0 12px; background: rgb(8 22 29 / .93); border: 1px solid var(--linha); border-radius: 3px; }
 .filtros select { max-width: 200px; }
 .filtros select:hover, .filtros button:hover, .largo:hover { border-color: var(--bruma); }
@@ -260,6 +260,24 @@ td em { font-style: normal; font-weight: 600; color: var(--caso); font-size: .94
 #instalar { min-height: 40px; }
 #instalar[hidden] { display: none; }
 
+/* Agora: caso da vez no mapa */
+.da-vez { position: absolute; top: 0; right: 0; width: min(300px, 48%); padding: 10px 12px; background: rgb(8 22 29 / .93); border: 1px solid var(--linha); border-top: 3px solid var(--recente); border-radius: 3px; font: 500 1rem/1.25 var(--estreita); }
+.da-vez[hidden] { display: none; }
+.da-vez.nova { border-top-color: var(--ciano); background: #0d3a46; }
+.aviso:not(:empty) { margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--linha); color: var(--ciano); font-weight: 650; }
+.ritmo { display: flex; align-items: center; gap: 8px; color: var(--bruma); font-size: .94rem; }
+.ritmo i { width: 9px; height: 9px; border-radius: 50%; background: var(--recente); animation: piscar 1.3s ease-in-out infinite alternate; }
+.nova .ritmo i { background: var(--ciano); } .nova .ritmo { color: var(--papel); }
+.parada .ritmo i { animation: none; opacity: .4; }
+.caso { display: flex; gap: 8px; margin-top: 6px; height: 1.25em; }
+.caso time { color: var(--recente); white-space: nowrap; font-variant-numeric: tabular-nums; } .nova .caso time { color: var(--ciano); }
+.caso strong { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.onde { color: var(--bruma); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes piscar { to { opacity: .25; } }
+.q-casos tr.novo td { background: #0d3a46; }
+
+@media (min-width: 901px) and (max-width: 1600px) { .proxima { display: none; } }
+
 /* Modo TV */
 .cena { position: relative; z-index: 2; }
 .tv { overflow: hidden; }
@@ -283,6 +301,7 @@ td em { font-style: normal; font-weight: 600; color: var(--caso); font-size: .94
   .palco { position: relative; inset: auto; grid-column: 1 / -1; order: 3; height: min(105vw, 620px); border: 1px solid var(--linha); }
   .ficha { grid-column: span 2; order: 1; }
   .filtros { position: static; grid-column: 1 / -1; order: 2; }
+  .da-vez { position: static; width: auto; order: 2; grid-column: 1 / -1; }
   .legenda { position: static; order: 4; grid-column: 1 / -1; max-width: 70ch; }
   .zoom { order: 3; grid-column: 1 / -1; justify-self: end; align-self: end; position: relative; height: 0; border: 0; background: none; z-index: 2; }
   .zoom button { position: absolute; right: 10px; bottom: 62px; background: var(--quadro); border: 1px solid var(--linha); }
@@ -321,7 +340,7 @@ td em { font-style: normal; font-weight: 600; color: var(--caso); font-size: .94
   .falhas td[data-rotulo]::before { content: attr(data-rotulo) ' '; color: var(--bruma); font-size: .94rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .trem, .cena b { animation: none !important; }
+  .trem, .cena b, .ritmo i { animation: none !important; }
   .janela { overflow-x: auto; }
   *, ::before, ::after { transition: none !important; scroll-behavior: auto !important; }
 }

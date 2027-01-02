@@ -308,6 +308,7 @@ export function criarGlobo(palco, { aoEscolherPais, reduzido, livre }) {
     mostrar: (casos, contagens, nomear) => mostrarContagens(contagens, nomear),
     recentrar() { distancia = DISTANCIA; },
     mostrarRastro, disparar, pulsar, focar, aproximar,
+    anunciar: (caso) => pulsar(caso.pais),
     selecionar(iso) {
       if (iso === selecionado) return;
       selecionado = iso;

@@ -31,6 +31,24 @@ export function saltos(casos) {
   return pares;
 }
 
+/** Identifica um caso mesmo quando o nome não vem na versão pública. */
+export const chaveCaso = (c) => `${c.grupo}|${c.t}`;
+
+/**
+ * Fila do "agora" no mapa: os casos das últimas 24 horas em ordem de chegada.
+ * Com menos de 5, usa os 20 mais recentes. `de` é o país da vítima anterior do mesmo grupo.
+ */
+export function filaRecente(casos, agora) {
+  const ordem = casos.filter((c) => c.pais && c.t <= agora).sort((a, b) => a.t - b.t);
+  const ultimo = new Map();
+  const comOrigem = ordem.map((c) => {
+    const de = ultimo.get(c.grupo); ultimo.set(c.grupo, c.pais);
+    return { ...c, de: de && de !== c.pais ? de : null };
+  });
+  const doDia = comOrigem.filter((c) => c.t > agora - 86_400_000);
+  return doDia.length >= 5 ? { doDia: true, casos: doDia } : { doDia: false, casos: comOrigem.slice(-20) };
+}
+
 /* ---------- Análises ---------- */
 
 const DIA_MS = 86_400_000;

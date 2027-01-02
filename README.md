@@ -42,9 +42,11 @@ Abre em http://localhost:5190. Com o servidor ligado, os dados são atualizados 
 
 ## Publicação
 
-O arquivo `.github/workflows/publicar.yml` testa, coleta os dados e publica no GitHub Pages a cada hora e a cada envio para a `main`. No repositório, em Settings > Pages, a origem precisa ser "GitHub Actions".
+O arquivo `.github/workflows/publicar.yml` testa, coleta os dados e publica no GitHub Pages a cada 30 minutos, mais ou menos, e a cada envio para a `main`. No repositório, em Settings > Pages, a origem precisa ser "GitHub Actions".
 
-- Se uma fonte falhar, o site mantém os últimos dados bons dela. Depois de 6 horas sem atualização, a página avisa.
+- O agendador do GitHub atrasa horas. Por isso, cada execução agenda a próxima: o job `proxima` espera 30 minutos no ambiente `intervalo` (Settings > Environments, "Wait timer") e chama o fluxo de novo. Para parar, desative o fluxo na aba Actions.
+- 30 minutos é o ritmo em que o ransomware.live renova os dados. Não diminua: consultas mais frequentes ferem os termos deles.
+- Se uma fonte falhar, o site mantém os últimos dados bons dela. Depois de 2 horas sem atualização, a página avisa.
 - O CISO Advisor recusa acessos vindos do GitHub (erro 403), então as notícias dele só aparecem na versão local.
 - O GitHub desliga tarefas agendadas de repositórios públicos após 60 dias sem atividade. Ele manda um e-mail antes; basta reativar na aba Actions.
 

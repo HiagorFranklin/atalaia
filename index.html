@@ -24,7 +24,7 @@
 </head>
 <body>
   <header class="topo">
-    <h1><a href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8.5 29 11 15h10l2.5 14z" fill="#2fd6ee"/><path d="M9 15v-3h14v3z" fill="#e8f1f2"/><circle cx="16" cy="6.5" r="4" fill="#ff5a3c"/><circle cx="16" cy="6.5" r="1.7" fill="#ffd9a0"/><path d="M14.4 29v-5.2a1.6 1.6 0 0 1 3.2 0V29z" fill="#050d12"/></svg>Atalaia</a> <span>Mapa global de ransomware</span></h1>
+    <h1><a href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8.5 29 11 15h10l2.5 14z" fill="#2fd6ee"/><path d="M9 15v-3h14v3z" fill="#e8f1f2"/><circle class="lampada" cx="16" cy="6.5" r="4" fill="#ff5a3c"/><circle cx="16" cy="6.5" r="1.7" fill="#ffd9a0"/><path d="M14.4 29v-5.2a1.6 1.6 0 0 1 3.2 0V29z" fill="#050d12"/></svg>Atalaia</a> <span>Mapa global de ransomware</span></h1>
     <nav aria-label="Seções">
       <a href="#analises">Análises</a>
       <a href="#noticias">Notícias</a>
@@ -47,7 +47,7 @@
   </section>
 
   <main>
-    <section class="sala" aria-label="Painel de casos">
+    <section id="sala" class="sala" aria-label="Painel de casos">
       <div id="palco" class="palco">
         <div id="vista-mapa" class="vista"></div>
         <div id="vista-globo" class="vista" hidden></div>
@@ -57,14 +57,17 @@
         <div class="quadro ficha f-total">
           <h2 id="rotulo-total">Casos em 30 dias</h2>
           <p id="numero" class="numero">…</p>
+          <p id="delta-total" class="delta"></p>
         </div>
         <a class="quadro ficha f-falhas" href="#falhas">
           <h2>Falhas críticas em uso</h2>
           <p id="num-criticas" class="numero">…</p>
+          <p id="delta-criticas" class="delta"></p>
         </a>
         <button type="button" class="quadro ficha f-brasil" id="so-brasil" aria-pressed="false">
           <span class="titulo">Casos no Brasil</span>
           <span id="num-brasil" class="numero">…</span>
+          <span id="delta-brasil" class="delta"></span>
         </button>
         <div class="quadro q-setores">
           <h2>Setores atingidos</h2>

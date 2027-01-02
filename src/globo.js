@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { geoContains, geoEquirectangular, geoGraticule10, geoPath } from 'd3-geo';
-import { COR, costa, divisas, formaPorIso, isoPorNumero, paises, porIso, terras } from './geo.js';
+import { calorDoPais, COR, costa, divisas, FAROL, formaPorIso, isoPorNumero, paises, porIso, terras } from './geo.js';
+import { lugarGeo } from './mapa.js';
 
 const RAIO = 1;
 const DISTANCIA = 3.35;
 const MAX_ARCOS = 36;
 const MAX_ONDAS = 48;
+const MAX_PONTOS = 6000;
 
 const posicao = (lat, lon, r = RAIO) => {
   const phi = THREE.MathUtils.degToRad(90 - lat);
@@ -15,7 +17,7 @@ const posicao = (lat, lon, r = RAIO) => {
 };
 
 /** Desenha o mapa que cobre a esfera. */
-function desenharMapa(ctx, selecionado) {
+function desenharMapa(ctx, selecionado, contagens) {
   const { width: w, height: h } = ctx.canvas;
   const caminho = geoPath(geoEquirectangular().scale(w / (2 * Math.PI)).translate([w / 2, h / 2]), ctx);
   const tracar = (forma, cor, largura) => {
@@ -28,6 +30,9 @@ function desenharMapa(ctx, selecionado) {
   tracar(geoGraticule10(), COR.grade, 1.5 * u);
   ctx.fillStyle = COR.terra;
   for (const f of terras) { ctx.beginPath(); caminho(f); ctx.fill(); }
+  const max = Math.max(1, ...contagens.values());
+  for (const [iso, n] of contagens) { const f = formaPorIso.get(iso); if (f) { ctx.beginPath(); caminho(f); ctx.fillStyle = calorDoPais(n, max); ctx.fill(); } }
+  tracar(costa, COR.aura, 22 * u); tracar(costa, COR.aura, 11 * u);
   tracar(divisas, COR.divisa, 1.8 * u);
   tracar(costa, COR.costa, 2.4 * u);
   const br = formaPorIso.get('BR');
@@ -36,13 +41,17 @@ function desenharMapa(ctx, selecionado) {
   if (sel) { ctx.beginPath(); caminho(sel); ctx.fillStyle = COR.escolhido; ctx.fill(); ctx.strokeStyle = COR.destaque; ctx.lineWidth = 4 * u; ctx.stroke(); }
 }
 
+// Ângulo de cada lugar visto da torre; a luz gira no sentido do relógio, como no mapa.
+const LUZ_DO_FAROL = `
+  uniform float uAng; uniform vec3 uTorre, uLeste, uNorte;
+  float atraso(vec3 p){ return mod(uAng - atan(-dot(p, uNorte), dot(p, uLeste)), 6.2831853); }`;
 const VERTICE = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }';
 const materialArco = () => new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   uniforms: { uT: { value: 0 }, uBase: { value: 0 }, uCor: { value: new THREE.Color(COR.caso) } },
   vertexShader: VERTICE,
   fragmentShader: `varying vec2 vUv; uniform float uT, uBase; uniform vec3 uCor;
-    void main(){ float d = uT - vUv.x; float a = d > 0. ? exp(-d * 4.5) : 0.;
+    void main(){ float d = uT - vUv.x; float a = d > 0. ? exp(-d * 3.6) : 0.;
       gl_FragColor = vec4(mix(uCor, vec3(1.), smoothstep(.9, 1., a)), max(a, uBase));
       #include <colorspace_fragment>
     }`,
@@ -59,7 +68,7 @@ function geometriaArco(de, para) {
     const t = i / 32;
     return a.clone().applyAxisAngle(eixo, angulo * t).multiplyScalar(RAIO + 0.004 + alto * Math.sin(Math.PI * t));
   });
-  return { geo: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pontos), 48, 0.0042, 5), angulo };
+  return { geo: new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pontos), 48, 0.0058, 6), angulo };
 }
 
 export function criarGlobo(palco, { aoEscolherPais, reduzido, livre }) {
@@ -90,7 +99,8 @@ export function criarGlobo(palco, { aoEscolherPais, reduzido, livre }) {
   quadro.width = Math.min(render.capabilities.maxTextureSize, innerWidth < 700 ? 2048 : 4096);
   quadro.height = quadro.width / 2;
   const ctx = quadro.getContext('2d');
-  desenharMapa(ctx, null);
+  let contagemAtual = new Map();
+  desenharMapa(ctx, null, contagemAtual);
   const textura = new THREE.CanvasTexture(quadro);
   textura.colorSpace = THREE.SRGBColorSpace;
   textura.anisotropy = render.capabilities.getMaxAnisotropy();
@@ -107,9 +117,80 @@ export function criarGlobo(palco, { aoEscolherPais, reduzido, livre }) {
     }`,
   })));
 
+  // Atmosfera: brilho que some com a distância da borda do planeta
+  cena.add(new THREE.Mesh(new THREE.SphereGeometry(RAIO * 1.3, 64, 48), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.BackSide, blending: THREE.AdditiveBlending, uniforms: { uCor: { value: new THREE.Color('#1fa9cf') } },
+    vertexShader: 'varying vec3 vP, vC; void main(){ vec4 p = modelViewMatrix * vec4(position,1.); vP = p.xyz; vC = (modelViewMatrix * vec4(0.,0.,0.,1.)).xyz; gl_Position = projectionMatrix * p; }',
+    fragmentShader: `varying vec3 vP, vC; uniform vec3 uCor; void main(){ float d = length(cross(normalize(vP), vC));
+      float a = pow(1. - clamp((d - .985) / .2, 0., 1.), 3.) * .75;
+      gl_FragColor = vec4(uCor, a);
+      #include <colorspace_fragment>
+    }`,
+  })));
+
+  // Estrelas ao fundo, só cenário
+  const ceu = new Float32Array(1100 * 3);
+  for (let i = 0; i < 1100; i++) {
+    const z = Math.random() * 2 - 1; const a = Math.random() * 2 * Math.PI; const s = Math.sqrt(1 - z * z);
+    ceu.set([9 * s * Math.cos(a), 9 * z, 9 * s * Math.sin(a)], i * 3);
+  }
+  const geoCeu = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(ceu, 3));
+  cena.add(new THREE.Points(geoCeu, new THREE.PointsMaterial({ color: COR.papel, size: 1.5 * render.getPixelRatio(), sizeAttenuation: false, transparent: true, opacity: 0.45, depthWrite: false })));
+
+  // Farol: a luz varre a superfície a partir da torre e acende os casos por onde passa
+  const torre = posicao(FAROL.lat, FAROL.lon).normalize();
+  const leste = new THREE.Vector3(0, 1, 0).cross(torre).normalize();
+  const luz = { uAng: { value: -1 }, uTorre: { value: torre }, uLeste: { value: leste }, uNorte: { value: torre.clone().cross(leste) }, uLigado: { value: reduzido ? 0 : 1 } };
+  cena.add(new THREE.Mesh(new THREE.SphereGeometry(RAIO * 1.003, 96, 64), new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { ...luz, uCor: { value: new THREE.Color(COR.destaque) } },
+    vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+    fragmentShader: `varying vec3 vP; uniform vec3 uCor; uniform float uLigado; ${LUZ_DO_FAROL}
+      void main(){ vec3 p = normalize(vP); float d = atraso(p); float perto = dot(p, uTorre);
+        float a = (exp(-d * 3.4) * .3 + exp(-d * 60.) * .35) * smoothstep(-.9, .5, perto);
+        a += smoothstep(.9991, 1., perto) * .9;
+        gl_FragColor = vec4(uCor, a * uLigado);
+        #include <colorspace_fragment>
+      }`,
+  })));
+
+  // Um ponto de luz por caso
+  const geoPontos = new THREE.BufferGeometry()
+    .setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_PONTOS * 3), 3))
+    .setAttribute('aNovo', new THREE.BufferAttribute(new Float32Array(MAX_PONTOS), 1));
+  geoPontos.setDrawRange(0, 0);
+  const matPontos = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { ...luz, uTam: { value: 1 }, uCaso: { value: new THREE.Color(COR.caso) }, uNovo: { value: new THREE.Color(COR.recente) } },
+    vertexShader: `attribute float aNovo; uniform float uTam, uLigado; uniform vec3 uCaso, uNovo; varying vec4 vCor; ${LUZ_DO_FAROL}
+      void main(){ vec4 p = modelViewMatrix * vec4(position, 1.); float aceso = exp(-atraso(normalize(position)) * mix(2.6, 1.5, aNovo)) * uLigado;
+        vCor = vec4(mix(uCaso, uNovo, aNovo), min(1., .5 + .2 * aNovo + aceso));
+        gl_PointSize = uTam * (1. + .7 * aNovo) * (1. + .9 * aceso) / -p.z; gl_Position = projectionMatrix * p; }`,
+    fragmentShader: `varying vec4 vCor; void main(){ float r = length(gl_PointCoord - .5) * 2.; if (r > 1.) discard;
+      float a = pow(1. - r, 2.2); gl_FragColor = vec4(mix(vCor.rgb, vec3(1., .93, .78), smoothstep(.55, 1., a)), a * vCor.a);
+      #include <colorspace_fragment>
+    }`,
+  });
+  const nuvem = new THREE.Points(geoPontos, matPontos);
+  nuvem.frustumCulled = false;
+  cena.add(nuvem);
+  const mostrarPontos = (casos) => {
+    const pos = geoPontos.attributes.position; const novo = geoPontos.attributes.aNovo;
+    let n = 0;
+    for (const c of casos) {
+      const g = lugarGeo(c); if (!g || n >= MAX_PONTOS) continue;
+      const p = posicao(g[1], g[0], RAIO * 1.005);
+      pos.setXYZ(n, p.x, p.y, p.z); novo.setX(n, Date.now() - c.t < 86_400_000 ? 1 : 0); n++;
+    }
+    pos.needsUpdate = true; novo.needsUpdate = true;
+    geoPontos.setDrawRange(0, n);
+  };
+
   // Colunas por país
-  const geoColuna = new THREE.CylinderGeometry(0.0045, 0.009, 1, 8).translate(0, 0.5, 0);
-  const colunas = new THREE.InstancedMesh(geoColuna, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.92 }), paises.length);
+  const geoColuna = new THREE.CylinderGeometry(0.0055, 0.0095, 1, 10).translate(0, 0.5, 0);
+  // Escura na base e clara na ponta, como ferro em brasa
+  const tons = Float32Array.from({ length: geoColuna.attributes.position.count * 3 }, (_, i) => 0.28 + 1.1 * geoColuna.attributes.position.getY(Math.floor(i / 3)));
+  geoColuna.setAttribute('color', new THREE.BufferAttribute(tons, 3));
+  const colunas = new THREE.InstancedMesh(geoColuna, new THREE.MeshBasicMaterial({ vertexColors: true }), paises.length);
   colunas.frustumCulled = false;
   cena.add(colunas);
   const alvo = new Float32Array(paises.length);
@@ -133,15 +214,30 @@ export function criarGlobo(palco, { aoEscolherPais, reduzido, livre }) {
     m.visible = false; m.userData.inicio = 0; cena.add(m); return m;
   });
   let proximaOnda = 0;
-  const pulsar = (iso) => {
-    const i = indice.get(iso);
-    if (i == null || reduzido) return;
+  const pulsar = (iso) => { const i = indice.get(iso); if (i != null) ondaEm(bases[i], iso === 'BR' ? corDestaque : corCaso); };
+  const ondaEm = (lugar, cor, tamanho = 1, espera = 0) => {
+    if (reduzido) return;
     const m = ondas[proximaOnda++ % MAX_ONDAS];
-    m.position.copy(bases[i]).multiplyScalar(1.004);
-    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), bases[i].clone().normalize());
-    m.material.color.copy(iso === 'BR' ? corDestaque : corCaso);
-    m.userData.inicio = performance.now();
-    m.visible = true;
+    const fora = lugar.clone().normalize();
+    m.position.copy(fora).multiplyScalar(1.006);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), fora);
+    m.material.color.copy(cor);
+    m.userData.inicio = performance.now() + espera; m.userData.tamanho = tamanho;
+    m.visible = true; m.scale.setScalar(0.0001);
+  };
+
+  // Caso da vez: ondas no lugar dele e o nome ao lado
+  const anuncio = document.createElement('b');
+  anuncio.className = 'anuncio'; anuncio.style.opacity = 0;
+  rotulos.append(anuncio);
+  let daVez = null;
+  const anunciar = (caso, texto, dura, nova) => {
+    const g = lugarGeo(caso); if (!g || reduzido) return;
+    const lugar = posicao(g[1], g[0]);
+    daVez = { lugar, fim: performance.now() + dura * 0.94, com: Boolean(texto) };
+    anuncio.textContent = texto ?? ''; anuncio.classList.toggle('nova', Boolean(nova));
+    const cor = new THREE.Color(nova ? COR.destaque : COR.recente);
+    for (let i = 0; i < (nova ? 5 : 2); i++) ondaEm(lugar, cor, nova ? 2.6 : 1.5, i * 380);
   };
 
   // Traços entre vítimas seguidas do mesmo grupo
@@ -152,6 +248,7 @@ export function criarGlobo(palco, { aoEscolherPais, reduzido, livre }) {
     if (!a || !b || a === b || reduzido || vivos.length >= MAX_ARCOS) return;
     const { geo, angulo } = geometriaArco(a, b);
     const m = new THREE.Mesh(geo, materialArco());
+    m.material.uniforms.uCor.value.set(COR.traco);
     m.userData = { inicio: performance.now(), dura: 900 + angulo * 700, para, chegou: false };
     cena.add(m); vivos.push(m);
   };
@@ -228,6 +325,8 @@ export function criarGlobo(palco, { aoEscolherPais, reduzido, livre }) {
     const { clientWidth: w, clientHeight: h } = palco;
     if (!w || !h) return;
     render.setSize(w, h, false);
+    const sala = livre();
+    matPontos.uniforms.uTam.value = 0.062 * Math.min(sala.w, sala.h) * render.getPixelRatio();
     camera.aspect = w / h;
     // O globo ocupa a área livre entre os painéis.
     const a = livre();
@@ -262,6 +361,20 @@ export function criarGlobo(palco, { aoEscolherPais, reduzido, livre }) {
     }
   };
 
+  const desenharAnuncio = (hora) => {
+    let mostrar = daVez?.com && hora < daVez.fim;
+    if (mostrar) {
+      const { clientWidth: w, clientHeight: h } = palco; const area = livre();
+      mostrar = v.copy(daVez.lugar).dot(eixoCam) > 1 / camera.position.length() + 0.04;
+      v.copy(daVez.lugar).multiplyScalar(1.01).project(camera);
+      const meio = anuncio.offsetWidth / 2;
+      const x = THREE.MathUtils.clamp((v.x * 0.5 + 0.5) * w, area.x + meio, area.x + area.w - meio); const y = (0.5 - v.y * 0.5) * h - 16;
+      if (mostrar) anuncio.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+    }
+    anuncio.style.opacity = mostrar ? 1 : 0;
+  };
+
+  let parado = false; let giro = 0;
   let visivel = true;
   let antes = performance.now();
   const quadroAQuadro = (agora) => {
@@ -277,6 +390,8 @@ export function criarGlobo(palco, { aoEscolherPais, reduzido, livre }) {
       camera.position.setLength(d + (distancia - d) * Math.min(1, dt * 6));
     }
     controle.update(dt);
+    if (!parado) giro += dt;
+    luz.uAng.value = ((giro * 1000) / FAROL.volta) * 2 * Math.PI;
     for (let i = 0; i < paises.length; i++) {
       altura[i] = reduzido ? alvo[i] : altura[i] + (alvo[i] - altura[i]) * Math.min(1, dt * 5);
       const a = altura[i] < 0.002 ? 0 : 1;
@@ -293,27 +408,41 @@ export function criarGlobo(palco, { aoEscolherPais, reduzido, livre }) {
     for (const m of ondas) {
       if (!m.visible) continue;
       const t = (agora - m.userData.inicio) / 1100;
+      if (t < 0) continue;
       if (t >= 1) { m.visible = false; continue; }
-      m.scale.setScalar(0.012 + 0.075 * (1 - (1 - t) ** 3));
+      m.scale.setScalar((0.012 + 0.075 * (1 - (1 - t) ** 3)) * m.userData.tamanho);
       m.material.opacity = 1 - t;
     }
     render.render(cena, camera);
     desenharRotulos();
+    desenharAnuncio(agora);
   };
   const ligar = () => render.setAnimationLoop(visivel ? quadroAQuadro : null);
   new IntersectionObserver(([e]) => { visivel = e.isIntersecting; antes = performance.now(); ligar(); }).observe(palco);
   ligar();
 
+  // Repintar o mapa da esfera é pesado: espera os dados pararem de mudar
+  let repintura = 0;
+  const repintar = (espera) => {
+    clearTimeout(repintura);
+    repintura = setTimeout(() => { desenharMapa(ctx, selecionado, contagemAtual); textura.needsUpdate = true; }, espera);
+  };
+
   return {
-    mostrar: (casos, contagens, nomear) => mostrarContagens(contagens, nomear),
+    mostrar(casos, contagens, nomear) {
+      const mudou = contagens.size !== contagemAtual.size || [...contagens].some(([iso, n]) => contagemAtual.get(iso) !== n);
+      contagemAtual = contagens;
+      mostrarContagens(contagens, nomear); mostrarPontos(casos);
+      if (mudou) repintar(650);
+    },
+    pausar(sim) { parado = sim; controle.autoRotate = !sim && !reduzido; },
     recentrar() { distancia = DISTANCIA; },
     mostrarRastro, disparar, pulsar, focar, aproximar,
-    anunciar: (caso) => pulsar(caso.pais),
+    anunciar,
     selecionar(iso) {
       if (iso === selecionado) return;
       selecionado = iso;
-      desenharMapa(ctx, iso);
-      textura.needsUpdate = true;
+      repintar(0);
       pintarColunas();
     },
     get visivel() { return visivel && !document.hidden; },

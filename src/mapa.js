@@ -3,7 +3,7 @@ import { geoCircle, geoGraticule, geoMercator, geoPath } from 'd3-geo';
 import { select } from 'd3-selection';
 import { zoom as criarZoom, zoomIdentity } from 'd3-zoom';
 import { solAPino } from './dados.js';
-import { COR, costa, divisas, formaPorIso, isoPorNumero, porIso, terras } from './geo.js';
+import { calorDoPais, COR, costa, divisas, FAROL, formaPorIso, porIso, terras } from './geo.js';
 
 const DIA_MS = 86_400_000;
 const LARGURA = 1000; // mundo em coordenadas de base; o zoom cuida da escala
@@ -41,6 +41,10 @@ function principal(iso) {
   return principais.get(iso);
 }
 
+const TORRE = projecao([FAROL.lon, FAROL.lat]);
+const VOLTA = 2 * Math.PI;
+const RASTRO_LUZ = 1.05; // abertura da luz do farol, em radianos
+
 /** Sorteio fixo: o mesmo caso cai sempre no mesmo lugar. */
 const lugares = new Map();
 function lugar(caso) {
@@ -61,6 +65,9 @@ function lugar(caso) {
   lugares.set(chave, ponto);
   return ponto;
 }
+
+/** O mesmo lugar em longitude e latitude, para o globo. */
+export const lugarGeo = (caso) => { const p = caso.pais && lugar(caso); return p ? projecao.invert(p) : null; };
 
 function brilho(cor, raio) {
   const c = document.createElement('canvas');
@@ -83,6 +90,7 @@ export function criarMapa(palco, { aoEscolherPais, reduzido, livre }) {
   const tela = anima.canvas;
   const halo = brilho(COR.caso, 32);
   const haloRecente = brilho(COR.recente, 32);
+  const haloFarol = brilho(COR.destaque, 32);
 
   let w = 0; let h = 0; let dpr = 1;
   let t = zoomIdentity;
@@ -91,6 +99,19 @@ export function criarMapa(palco, { aoEscolherPais, reduzido, livre }) {
   let sombra = noite(Date.now());
   let destaque = null; // caso anunciado agora: anel no ponto e nome ao lado
   let selecionado = null; let rastro = []; let vivos = []; let ondas = [];
+  let parado = false;
+  // Casos em ordem de ângulo a partir da torre: a luz acende cada um quando passa por ele
+  let noCirculo = []; let circuloVelho = true; let anguloAntes = null; let acesos = [];
+  let quentes = []; // países com mais casos, que respiram como brasa
+  const arrumarCirculo = () => {
+    circuloVelho = false;
+    noCirculo = casos.filter((c) => c.pais && lugar(c)).map((c) => {
+      const p = lugar(c);
+      return { p, novo: agora - c.t < DIA_MS, ang: (Math.atan2(p[1] - TORRE[1], p[0] - TORRE[0]) + VOLTA) % VOLTA };
+    }).sort((a, b) => a.ang - b.ang);
+  };
+  let baseAgendada = 0;
+  const agendarBase = () => { baseAgendada ||= setTimeout(() => { baseAgendada = 0; desenharBase(); }, 180); };
   const paraTela = ([x, y]) => [t.applyX(x), t.applyY(y)];
 
   const desenharBase = () => {
@@ -101,11 +122,14 @@ export function criarMapa(palco, { aoEscolherPais, reduzido, livre }) {
     const px = 1 / t.k;
     base.strokeStyle = COR.grade; base.lineWidth = px; base.stroke(GRADE);
     base.fillStyle = COR.terra; base.fill(TERRA);
+    const maisCasos = Math.max(1, ...contagens.values());
+    for (const [iso, n] of contagens) { const f = formas.get(iso); if (f) { base.fillStyle = calorDoPais(n, maisCasos); base.fill(f); } }
     const sel = formas.get(selecionado);
     if (sel) { base.fillStyle = COR.escolhido; base.fill(sel); }
     base.fillStyle = COR.noite;
     for (const faixa of sombra) base.fill(faixa);
     base.strokeStyle = COR.divisa; base.lineWidth = 0.7 * px; base.stroke(DIVISAS);
+    base.strokeStyle = COR.aura; for (const larga of [9, 4.5]) { base.lineWidth = larga * px; base.stroke(COSTA); }
     base.strokeStyle = COR.costa; base.lineWidth = 0.9 * px; base.stroke(COSTA);
     base.strokeStyle = COR.destaque;
     base.lineWidth = 1.3 * px; base.stroke(formas.get('BR'));
@@ -176,15 +200,24 @@ export function criarMapa(palco, { aoEscolherPais, reduzido, livre }) {
   const desenharTudo = () => { desenharBase(); desenharPontos(); };
 
   const desenharDestaque = (c, hora) => {
-    const { p, texto, inicio, dura, cor, area } = destaque;
+    const { p, texto, inicio, dura, cor, area, nova } = destaque;
     const f = (hora - inicio) / dura; if (f >= 1) return false;
     const [x, y] = paraTela(p);
     if (x < area.x || x > area.x + area.w || y < area.y - 20 || y > area.y + area.h + 30) return true;
     const some = Math.min(1, f / 0.06, (1 - f) / 0.12);
+    // Coluna de luz que sobe do ponto
+    const alto = (nova ? 230 : 130) * (1 - (1 - Math.min(1, f / 0.12)) ** 3);
+    const luz = c.createLinearGradient(0, y, 0, y - alto);
+    luz.addColorStop(0, cor); luz.addColorStop(1, `${cor}00`);
+    c.globalCompositeOperation = 'lighter'; c.fillStyle = luz;
+    for (const [larga, forca] of [[nova ? 30 : 18, 0.16], [nova ? 10 : 6, 0.35], [2, 0.95]]) { c.globalAlpha = some * forca; c.fillRect(x - larga / 2, y - alto, larga, alto); }
+    const clarao = (nova ? 62 : 38) * (1 + 0.14 * Math.sin(hora / 170));
+    c.globalAlpha = some * 0.9; c.drawImage(nova ? haloFarol : haloRecente, x - clarao, y - clarao, clarao * 2, clarao * 2);
+    c.globalCompositeOperation = 'source-over';
     c.strokeStyle = cor; c.fillStyle = cor;
-    for (const atraso of [0, 0.14]) {
+    for (const atraso of nova ? [0, 0.12, 0.24, 0.36] : [0, 0.14]) {
       const g = (f - atraso) / 0.5; if (g <= 0 || g >= 1) continue;
-      c.globalAlpha = 1 - g; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 5 + 40 * (1 - (1 - g) ** 3), 0, 7); c.stroke();
+      c.globalAlpha = 1 - g; c.lineWidth = 2; c.beginPath(); c.arc(x, y, 5 + (nova ? 110 : 48) * (1 - (1 - g) ** 3), 0, 7); c.stroke();
     }
     c.globalAlpha = some; c.lineWidth = 1.5;
     c.beginPath(); c.arc(x, y, 3, 0, 7); c.fill();
@@ -200,6 +233,44 @@ export function criarMapa(palco, { aoEscolherPais, reduzido, livre }) {
     return true;
   };
 
+  /** A luz do farol e os casos que ela acende. É só efeito: não traz dado novo. */
+  const desenharFarol = (c, hora) => {
+    if (circuloVelho) arrumarCirculo();
+    const ang = ((hora % FAROL.volta) / FAROL.volta) * VOLTA;
+    const [x, y] = paraTela(TORRE);
+    const longe = Math.hypot(Math.max(Math.abs(x), Math.abs(w - x)), Math.max(Math.abs(y), Math.abs(h - y)));
+    const luz = c.createConicGradient(ang - RASTRO_LUZ, x, y);
+    const fim = RASTRO_LUZ / VOLTA;
+    luz.addColorStop(0, 'rgba(70,214,238,0)'); luz.addColorStop(fim * 0.6, 'rgba(70,214,238,.045)'); luz.addColorStop(fim * 0.95, 'rgba(110,230,250,.17)'); luz.addColorStop(fim, 'rgba(190,246,255,.3)'); luz.addColorStop(Math.min(1, fim + 0.004), 'rgba(70,214,238,0)');
+    c.globalAlpha = 1; c.fillStyle = luz;
+    c.beginPath(); c.moveTo(x, y); c.arc(x, y, longe, ang - RASTRO_LUZ, ang + 0.02); c.closePath(); c.fill();
+    if (anguloAntes != null) {
+      const passou = (a) => (ang >= anguloAntes ? a > anguloAntes && a <= ang : a > anguloAntes || a <= ang);
+      // Depois de uma pausa o salto é grande: não acende tudo de uma vez
+      if ((ang - anguloAntes + VOLTA) % VOLTA < 0.3) for (const q of noCirculo) if (passou(q.ang)) acesos.push({ p: q.p, novo: q.novo, inicio: hora });
+    }
+    anguloAntes = ang;
+    const r = 11 * (t.k * LARGURA / 1650) ** 0.45;
+    acesos = acesos.filter((q) => {
+      const f = (hora - q.inicio) / (q.novo ? 1900 : 1100); if (f >= 1) return false;
+      const [px, py] = paraTela(q.p);
+      if (px < -r || py < -r || px > w + r || py > h + r) return true;
+      const m = r * (q.novo ? 2 : 1.15) * (1 - 0.35 * f);
+      c.globalAlpha = (1 - f) ** 1.6; c.drawImage(q.novo ? haloRecente : halo, px - m, py - m, m * 2, m * 2);
+      return true;
+    });
+    // A lâmpada da torre
+    const pulso = 15 + 3 * Math.sin(hora / 300);
+    c.globalAlpha = 0.95; c.drawImage(haloFarol, x - pulso, y - pulso, pulso * 2, pulso * 2);
+  };
+  const desenharBrasas = (c, hora) => {
+    const zoomSuave = (t.k * LARGURA / 1650) ** 0.45;
+    quentes.forEach(([p, peso], i) => {
+      const [x, y] = paraTela(p); const r = (16 + 74 * peso) * zoomSuave;
+      c.globalAlpha = 0.2 + 0.2 * Math.sin(hora / 620 + i * 1.7); c.drawImage(halo, x - r, y - r, r * 2, r * 2);
+    });
+  };
+
   // Traços e ondas em movimento
   let quadro = 0; let visivel = false;
   const animar = () => {
@@ -208,6 +279,8 @@ export function criarMapa(palco, { aoEscolherPais, reduzido, livre }) {
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, w, h);
     c.globalCompositeOperation = 'lighter';
+    const comFarol = !parado && !reduzido;
+    if (comFarol) { desenharBrasas(c, hora); desenharFarol(c, hora); } else acesos = [];
     vivos = vivos.filter((v) => {
       const f = (hora - v.inicio) / v.dura;
       if (f >= 1 && !v.chegou) { v.chegou = true; pulsar(v.para); }
@@ -215,25 +288,29 @@ export function criarMapa(palco, { aoEscolherPais, reduzido, livre }) {
       const k = curva(v.a, v.b);
       const em = (s) => [(1 - s) ** 2 * k.x0 + 2 * (1 - s) * s * k.cx + s * s * k.x1, (1 - s) ** 2 * k.y0 + 2 * (1 - s) * s * k.cy + s * s * k.y1];
       const cabeca = Math.min(1, f); const some = f > 1 ? 1 - (f - 1) / 0.8 : 1;
-      c.strokeStyle = COR.traco; c.lineWidth = 1.4;
+      c.strokeStyle = COR.traco; c.lineCap = 'round';
       for (let i = 0; i < 24; i++) {
-        const s0 = cabeca * (i / 24); const s1 = cabeca * ((i + 1) / 24);
-        c.globalAlpha = some * (0.12 + 0.75 * (i / 24) ** 2);
-        c.beginPath(); c.moveTo(...em(s0)); c.lineTo(...em(s1)); c.stroke();
+        const s0 = cabeca * (i / 24); const s1 = cabeca * ((i + 1) / 24); const q = (i / 24) ** 2;
+        c.beginPath(); c.moveTo(...em(s0)); c.lineTo(...em(s1));
+        c.lineWidth = 1 + 1.6 * q; c.globalAlpha = some * (0.12 + 0.8 * q); c.stroke();
+        if (i > 9) { c.lineWidth = 3 + 7 * q; c.globalAlpha = some * 0.2 * q; c.stroke(); }
       }
-      if (f < 1) { const [x, y] = em(cabeca); c.globalAlpha = 1; c.drawImage(haloRecente, x - 8, y - 8, 16, 16); }
+      c.lineCap = 'butt';
+      if (f < 1) { const [x, y] = em(cabeca); c.globalAlpha = 1; c.drawImage(haloRecente, x - 15, y - 15, 30, 30); }
       return true;
     });
     c.strokeStyle = COR.recente; c.lineWidth = 1.5;
     ondas = ondas.filter((o) => {
       const f = (hora - o.inicio) / 1100; if (f >= 1) return false;
-      const [x, y] = paraTela(o.p);
-      c.globalAlpha = 1 - f; c.beginPath(); c.arc(x, y, 3 + 22 * (1 - (1 - f) ** 3), 0, 7); c.stroke();
+      const [x, y] = paraTela(o.p); const abre = 1 - (1 - f) ** 3; const r = 12 + 26 * abre;
+      c.globalAlpha = 0.75 * (1 - f) ** 2; c.drawImage(haloRecente, x - r, y - r, r * 2, r * 2);
+      c.globalAlpha = 1 - f; c.beginPath(); c.arc(x, y, 3 + 30 * abre, 0, 7); c.stroke();
+      c.globalAlpha = (1 - f) * 0.5; c.beginPath(); c.arc(x, y, 2 + 17 * abre, 0, 7); c.stroke();
       return true;
     });
     c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
     if (destaque && !desenharDestaque(c, hora)) destaque = null;
-    if (visivel && (vivos.length || ondas.length || destaque)) quadro = requestAnimationFrame(animar);
+    if (visivel && (comFarol || vivos.length || ondas.length || destaque)) quadro = requestAnimationFrame(animar);
   };
   const acordar = () => { if (!quadro && visivel) quadro = requestAnimationFrame(animar); };
   const pulsar = (iso) => {
@@ -294,7 +371,10 @@ export function criarMapa(palco, { aoEscolherPais, reduzido, livre }) {
   return {
     mostrar(novos, novasContagens, nome, quando) {
       casos = novos; contagens = novasContagens; nomear = nome; agora = quando;
-      desenharPontos();
+      circuloVelho = true;
+      const ordem = [...contagens].sort((a, b) => b[1] - a[1]).slice(0, 14);
+      quentes = ordem.filter(([iso]) => centro(iso)).map(([iso, n]) => [centro(iso), Math.sqrt(n / ordem[0][1])]);
+      agendarBase(); desenharPontos(); acordar();
     },
     mostrarRastro(pares) { rastro = pares.filter(([a, b]) => centro(a) && centro(b)); desenharPontos(); },
     disparar(de, para) {
@@ -308,9 +388,10 @@ export function criarMapa(palco, { aoEscolherPais, reduzido, livre }) {
       const p = caso.pais && lugar(caso);
       if (!p || reduzido) return;
       const curto = texto && texto.length > 34 ? `${texto.slice(0, 33).trimEnd()}…` : texto;
-      destaque = { p, texto: curto, dura, inicio: performance.now(), cor: nova ? COR.destaque : COR.recente, area: livre() };
+      destaque = { p, texto: curto, dura, nova, inicio: performance.now(), cor: nova ? COR.destaque : COR.recente, area: livre() };
       acordar();
     },
+    pausar(sim) { parado = sim; anguloAntes = null; acordar(); },
     focar(iso) {
       const p = centro(iso); if (!p) return;
       const a = livre(); const forma = principal(iso); const k0 = enquadrar().k;

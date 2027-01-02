@@ -34,12 +34,34 @@ let abertura = null; // quadro da animação de entrada, enquanto ela roda
 
 /* ---------- Desenho ---------- */
 
+// Números rolam do valor anterior até o novo
+const rolando = {};
+function fixar(id, n) { cancelAnimationFrame(rolando[id]); $(id).textContent = num(n); }
+function rolar(id, n) {
+  cancelAnimationFrame(rolando[id]);
+  const de = Number($(id).textContent.replace(/\D/g, ''));
+  if (reduzido || replay || de === n || document.hidden) { fixar(id, n); return; }
+  const inicio = performance.now();
+  const passo = () => {
+    const f = Math.min(1, (performance.now() - inicio) / 900);
+    $(id).textContent = num(Math.round(de + (n - de) * (1 - (1 - f) ** 4)));
+    if (f < 1) rolando[id] = requestAnimationFrame(passo);
+  };
+  passo();
+}
+/** Quantos casos da lista entraram nas últimas 24 horas. Some quando há um dia escolhido. */
+function variacao(id, lista) {
+  const n = estado.dia || estado.ate ? 0 : lista.filter((c) => Date.now() - c.t < 86_400_000).length;
+  $(id).textContent = n ? `+${num(n)} em 24 h` : '';
+}
+
 function desenhar() {
   const visiveis = filtrar(estado.casos, estado);
   const quando = estado.dia ? `em ${dataLonga(estado.dia)}` : estado.ate ? `até ${dataLonga(estado.ate)}` : 'em 30 dias';
   $('rotulo-total').textContent = `Casos ${quando}`;
-  $('numero').textContent = num(visiveis.length);
-  $('num-brasil').textContent = num(filtrar(estado.casos, { ...estado, pais: 'BR' }).length);
+  const doBrasil = filtrar(estado.casos, { ...estado, pais: 'BR' });
+  rolar('numero', visiveis.length); variacao('delta-total', visiveis);
+  rolar('num-brasil', doBrasil.length); variacao('delta-brasil', doBrasil);
   $('so-brasil').setAttribute('aria-pressed', estado.pais === 'BR');
   $('pais').value = estado.pais ?? '';
   const chips = [];
@@ -114,12 +136,16 @@ function desenharSetores() {
   }));
 }
 
+const alturas = new Map(); // altura anterior de cada barra, para ela crescer a partir dali
 function colunas(id, contagens, { nome, ativo, aoClicar, classe }) {
   const top = [...contagens].sort((a, b) => b[1] - a[1]).slice(0, 5);
   const max = top[0]?.[1] ?? 1;
   const foco = document.activeElement?.closest(`#${id}`) ? document.activeElement.dataset.chave : null;
   $(id).replaceChildren(...top.map(([chave, n]) => {
-    const barra = el('i'); barra.style.height = `${(n / max) * 100}%`;
+    const barra = el('i'); const altura = `${(n / max) * 100}%`; const memoria = `${id}|${chave}`;
+    barra.style.height = reduzido ? altura : alturas.get(memoria) ?? '0%';
+    alturas.set(memoria, altura);
+    requestAnimationFrame(() => requestAnimationFrame(() => { barra.style.height = altura; }));
     const b = el('button', { type: 'button', className: classe?.(chave) ?? '', title: nome(chave), onclick: () => aoClicar(chave) },
       el('span', { className: 'haste' }, el('b', { textContent: num(n) }), barra), el('span', { className: 'nome', textContent: nome(chave) }));
     b.dataset.chave = chave;
@@ -166,7 +192,7 @@ function desenharDias() {
 
 function desenharVista() {
   if (!vista) return;
-  if (abertura) { cancelAnimationFrame(abertura); abertura = null; }
+  if (abertura) { cancelAnimationFrame(abertura); abertura = null; rolar('numero', filtrar(estado.casos, estado).length); }
   // O país escolhido fica destacado, mas os outros continuam no mapa para comparar.
   const noMapa = filtrar(estado.casos, { ...estado, pais: null });
   vista.selecionar(estado.pais);
@@ -199,6 +225,13 @@ function desenharFalhas() {
   if (!lista.length) $('lista-falhas').replaceChildren(avisoTabela(5, 'Nenhuma falha com este filtro nos últimos 60 dias.'));
   $('mais-falhas').hidden = estado.todasFalhas || lista.length <= 10;
   $('mais-falhas').textContent = `Mostrar todas as ${lista.length}`;
+}
+
+function desenharCriticas() {
+  const criticas = estado.falhas.filter((f) => f.nota >= 9);
+  const novas = criticas.filter((f) => Date.now() - dataIso(f.adicionada) < 7 * 86_400_000).length;
+  rolar('num-criticas', criticas.length);
+  $('delta-criticas').textContent = novas ? `+${num(novas)} em 7 dias` : '';
 }
 
 function desenharNoticias() {
@@ -302,6 +335,11 @@ function cartao(c, titulo, nova = false) {
   $('agora-nome').textContent = c.nome ?? 'Empresa não listada aqui';
   $('agora-onde').textContent = `${nomePais(c.pais)}, grupo ${c.grupo}`;
 }
+/** Clarão na borda do mapa quando entra caso novo. */
+function alertar() {
+  const s = $('sala');
+  s.classList.remove('alerta'); void s.offsetWidth; s.classList.add('alerta');
+}
 function avisar(texto) {
   $('agora-aviso').textContent = texto;
   clearTimeout(avisar.fim);
@@ -318,6 +356,7 @@ function anunciarProximo() {
     if (nova) espera = PASSO_NOVO;
     cartao(c, nova ? 'Acabou de entrar' : fila.doDia ? 'Últimas 24 horas, em ordem' : 'Casos mais recentes, em ordem', Boolean(nova));
     vista.anunciar(c, c.nome, espera, Boolean(nova));
+    if (nova) alertar();
     if (c.de) vista.disparar(c.de, c.pais);
   }
   setTimeout(anunciarProximo, espera);
@@ -346,6 +385,8 @@ $('faixa-pausa').onclick = () => {
   parado = $('faixa').classList.toggle('parada');
   $('agora').classList.toggle('parada', parado);
   $('faixa-pausa').textContent = parado ? 'Continuar' : 'Pausar';
+  document.body.classList.toggle('parado', parado);
+  for (const v of Object.values(vistas)) v.pausar(parado);
 };
 
 /** Entrada: os 30 dias acendem no mapa em ordem, uma vez por visita. Qualquer ação interrompe. */
@@ -355,11 +396,11 @@ function abrir() {
   const inicio = performance.now();
   const passo = () => {
     const f = Math.min(1, (performance.now() - inicio) / 2800);
-    if (f === 1) { abertura = null; $('numero').textContent = num(fila.length); desenharVista(); return; }
+    if (f === 1) { abertura = null; fixar('numero', fila.length); desenharVista(); return; }
     const ate = estado.dias[0] + (estado.verificadoEm - estado.dias[0]) * (1 - (1 - f) ** 2);
     const n = fila.findIndex((c) => c.t > ate); const acesos = fila.slice(0, n < 0 ? fila.length : n);
     vista.mostrar(acesos, contar(acesos, 'pais'), nomePais, ate);
-    $('numero').textContent = num(acesos.length);
+    fixar('numero', acesos.length);
     abertura = requestAnimationFrame(passo);
   };
   passo();
@@ -426,7 +467,7 @@ async function carregar() {
     $('numero').textContent = '–';
     $('lista-casos').replaceChildren(avisoTabela(4, 'Os casos não carregaram. Recarregue a página em alguns minutos.'));
   }
-  if (falhas.status === 'fulfilled') { if (falhas.value) { estado.falhas = falhas.value.falhas; $('num-criticas').textContent = num(estado.falhas.filter((f) => f.nota >= 9).length); desenharFalhas(); } }
+  if (falhas.status === 'fulfilled') { if (falhas.value) { estado.falhas = falhas.value.falhas; desenharCriticas(); desenharFalhas(); } }
   else if (!estado.falhas.length) $('lista-falhas').replaceChildren(avisoTabela(5, 'As falhas não carregaram. Recarregue a página em alguns minutos.'));
   if (noticias.status === 'fulfilled') { if (noticias.value) { estado.noticias = noticias.value.noticias; desenharNoticias();
     const fontes = [...new Set(estado.noticias.map((n) => n.fonte))].sort((a, b) => a.localeCompare(b, 'pt'));
@@ -462,8 +503,8 @@ const livre = () => {
   return sobre ? { x: c.left - p.left, y: c.top - p.top + 50, w: c.width, h: c.height - 50 - 66 } : { x: 0, y: 0, w: p.width, h: p.height };
 };
 const LEGENDAS = {
-  mapa: 'Cada ponto é um caso, sorteado dentro do país. Em amarelo, os das últimas 24 horas. A sombra é a noite agora. Os traços ligam vítimas seguidas do mesmo grupo, não a origem do ataque.',
-  globo: 'Cada coluna é um país. Os traços ligam vítimas seguidas do mesmo grupo, não a origem do ataque.',
+  mapa: 'Cada ponto é um caso, sorteado dentro do país. Em amarelo, os das últimas 24 horas. Quanto mais vermelho o país, mais casos. A luz do farol é só efeito. Os traços ligam vítimas seguidas do mesmo grupo, não a origem do ataque.',
+  globo: 'Cada ponto é um caso, sorteado dentro do país, e cada coluna é o total do país. A luz do farol é só efeito. Os traços ligam vítimas seguidas do mesmo grupo, não a origem do ataque.',
 };
 const CARREGAR = {
   mapa: async () => (await import('./mapa.js')).criarMapa,
@@ -479,6 +520,7 @@ async function trocarVista(nome) {
     vistas[nome] ??= (await CARREGAR[nome]())($(`vista-${nome}`), { aoEscolherPais: escolherPais, reduzido, livre });
     if (trocarVista.pedida !== nome) return;
     vista = vistas[nome];
+    vista.pausar(parado);
     desenharVista();
     if (estado.pais) vista.focar(estado.pais);
   } catch (erro) {
@@ -499,4 +541,4 @@ setInterval(() => {
   if (replay || abertura || parado || !filaSaltos.length || !vista?.visivel) return;
   const s = filaSaltos[proximo++ % filaSaltos.length];
   vista.disparar(s.de, s.para);
-}, 1000);
+}, 750);
